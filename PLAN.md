@@ -113,6 +113,15 @@ The desktop pipeline already has ground truth for this footage, so motcap is che
   - Drill choices: pull-up, push-up, tango walk. View choices: side-on, toward, back. Grid modes: off, thirds, fine, level (follows gravity, turns green within 1° of level).
   - Sidecar: drill, view, grid mode, start time, duration, device, stored size and rotation, target fps, gravity samples at 10 Hz, and a summary (true-down vector in the image, roll, camera tilt, spread).
 
+- **Milestone 2: done (2026-12-20).** `analysis/` is a plain Kotlin/JVM module (no Android), linked into the app.
+  - Ported from the desktop: the Butterworth design and `filtfilt`, the desktop `lpf`, Savitzky–Golay (`interp` edges), `find_peaks` (distance + prominence), `np.gradient`/NaN fill, elbow angle and left/right choice by confidence (`joint_chain` and `angle_roles`), `extrema_cycle` (peaks, bottoms, motion start), the working-rep gate (degrees or px), and the recipe loader (desktop recipe JSON schema).
+  - Built-in recipes: `analysis/src/main/resources/recipes/{pull_up,push_up}.json`, with the same event settings as the desktop.
+  - Parity: `tools/export_parity_fixtures.py` exports fixtures from `the desktop pipeline folder` (it re-runs the desktop code first to confirm its saved output is current). The Kotlin results match scipy/numpy to 1e-9 (filters to 1e-8). They give the same reps, roles and set times on 7 clips from 2026-12-11 (4 pull-up, 1 push-up, 2 pike push-up), and the same elbow angle (within 0.001°) and chosen arm from raw RTMPose keypoints.
+  - Two desktop behaviours changed for the app (decision 7). The desktop behaviour stays available as `RecipeRunner.Mode.DESKTOP_PARITY`, which the parity tests use:
+    1. **Smoothing:** the primary is low-passed at the recipe's `lpf_hz` (1.5 Hz) before reps are found (`ExtremaParams.smoothPrimary`).
+    2. **Pull-up gate:** a working rep must rise at least 65% of the torso length (median shoulder-to-hip distance, `Body.torsoPx`). The fixed 220 px is now only a fallback for when the hips aren't tracked.
+  - Checked on the same real clips: torso lengths match the desktop's estimate exactly (326–333 px, so the gate is 212–217 px). With motcap's changes every clip keeps exactly the desktop's working reps. In long lockout holds, smoothing can mark the top at a different point of the hold (push-up 1000083183, rep 1: about 1 s later).
+
 ## Decisions (2026-12-20)
 
 1. Pose model: MediaPipe Pose Landmarker.
@@ -121,6 +130,7 @@ The desktop pipeline already has ground truth for this footage, so motcap is che
 4. Calisthenics drills: pull-ups and push-ups only for now.
 5. Tango stays in v1. Its walk metrics include hip flexion/extension and jerk.
 6. Tango analysis uses all 30 fps.
+7. Rep detection low-passes the primary signal first, and the pull-up working-rep gate is 65% of torso length (fixed px only when hips are missing).
 
 ## Open questions
 

@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "id": "pull_up",
+  "title": "Pull-up",
+  "pose": {
+    "detector": "mediapipe_pose",
+    "sample_fps": 15.0
+  },
+  "signal": {
+    "landmarks": {
+      "mode": "single_pair",
+      "pair": [
+        "left_shoulder",
+        "right_shoulder"
+      ],
+      "most_confident": true
+    },
+    "primary": {
+      "kind": "landmark_axis",
+      "landmark_from": "chosen_pair",
+      "axis": "y_up"
+    },
+    "lpf_hz": 1.5
+  },
+  "events": {
+    "strategy": "extrema_cycle",
+    "params": {
+      "peak_on": "primary",
+      "valley_mode": "argmin_between_peaks",
+      "min_prominence_px": 25.0,
+      "min_rep_s": 0.8,
+      "min_ascent_s": 0.5,
+      "min_descent_s": 0.35
+    },
+    "motion_start": {
+      "enabled": true,
+      "vel_frac": 0.18,
+      "hold_s": 0.12
+    },
+    "phases": [
+      {
+        "id": "concentric",
+        "from": "motion_start",
+        "to": "peak"
+      },
+      {
+        "id": "eccentric",
+        "from": "peak",
+        "to": "hang_after"
+      }
+    ],
+    "trim": {
+      "working_gate": {
+        "metric": "concentric.delta_y_up_px",
+        "min_frac_torso": 0.65,
+        "fallback_px": 220.0
+      },
+      "prep": "cycles_before_first_working",
+      "dismount": {
+        "drop_last_working_eccentric": true,
+        "keep_last_working_concentric": true
+      }
+    }
+  }
+}

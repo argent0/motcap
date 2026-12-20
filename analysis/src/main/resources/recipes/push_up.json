@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "id": "push_up",
+  "title": "Push-up",
+  "pose": {
+    "detector": "mediapipe_pose",
+    "sample_fps": 15.0
+  },
+  "signal": {
+    "landmarks": {
+      "mode": "joint_chain",
+      "joint": "elbow",
+      "side": "most_confident"
+    },
+    "primary": {
+      "kind": "angle",
+      "joint": "elbow",
+      "side": "most_confident"
+    },
+    "lpf_hz": 1.5
+  },
+  "events": {
+    "strategy": "extrema_cycle",
+    "params": {
+      "peak_on": "primary",
+      "valley_mode": "argmin_between_peaks",
+      "min_prominence_px": 25.0,
+      "min_rep_s": 0.6,
+      "min_ascent_s": 0.35,
+      "min_descent_s": 0.3
+    },
+    "motion_start": {
+      "enabled": true,
+      "vel_frac": 0.18,
+      "hold_s": 0.1
+    },
+    "phases": [
+      {
+        "id": "concentric",
+        "from": "motion_start",
+        "to": "peak"
+      },
+      {
+        "id": "eccentric",
+        "from": "peak",
+        "to": "hang_after"
+      }
+    ],
+    "trim": {
+      "working_gate": {
+        "metric": "concentric.delta_primary",
+        "min_deg": 55.0,
+        "min_frac_torso": 0.2,
+        "fallback_px": 40.0
+      },
+      "prep": "cycles_before_first_working",
+      "dismount": {
+        "drop_last_working_eccentric": true,
+        "keep_last_working_concentric": true
+      }
+    }
+  }
+}

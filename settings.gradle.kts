@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "motcap"
-include(":app")
+include(":app", ":analysis")
