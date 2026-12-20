@@ -1,0 +1,66 @@
+package com.motcap.capture
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.time.LocalDateTime
+
+class SidecarTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private fun video(samples: List<GravitySample>) = Sidecar(
+        appVersion = "0.1.0",
+        kind = CaptureKind.VIDEO,
+        mediaFile = "20261220_201500.mp4",
+        drill = Drill.TANGO_WALK,
+        cameraView = CameraView.TOWARD,
+        gridMode = GridMode.LEVEL,
+        startedAt = "2026-12-20T20:15:00-03:00",
+        durationS = 12.345,
+        device = DeviceInfo("samsung", "SM-S000", 36),
+        media = MediaInfo(1920, 1080, 90, 30),
+        gravity = GravityBlock.of("gravity", samples),
+    )
+
+    @Test fun roundTripsAndUsesSnakeCaseNames() {
+        val samples = listOf(GravitySample(0.0, 0f, 9.81f, 0f), GravitySample(0.1, 0f, 9.81f, 0f))
+        val s = video(samples)
+        val text = s.toJson()
+        for (key in listOf("\"schema_version\": 1", "\"drill\": \"tango_walk\"", "\"camera_view\": \"toward\"",
+            "\"grid_mode\": \"level\"", "\"kind\": \"video\"", "\"target_fps\": 30", "\"rotation_degrees\": 90",
+            "\"image_down\"", "\"camera_elevation_deg\"", "\"t_s\"")) {
+            assertTrue("missing $key in\n$text", text.contains(key))
+        }
+        assertEquals(s, Sidecar.fromJson(text))
+    }
+
+    @Test fun summaryComesFromTheSamples() {
+        val summary = video(listOf(GravitySample(0.0, 0f, 9.81f, 0f))).gravity.summary
+        assertNotNull(summary)
+        assertEquals(listOf(0.0, 1.0), summary!!.imageDown)
+        assertEquals(0.0, summary.rollDeg, 1e-9)
+        assertEquals(0.0, summary.spreadDeg, 1e-9)
+    }
+
+    @Test fun noSamplesMeansNoSummary() {
+        val s = video(emptyList())
+        assertNull(s.gravity.summary)
+        assertEquals(s, Sidecar.fromJson(s.toJson()))
+    }
+
+    @Test fun namingMatchesDesktopStemsAndAvoidsClashes() {
+        val now = LocalDateTime.of(2026, 12, 20, 20, 15, 0)
+        val dir = CaptureNaming.sessionDir(tmp.root, now)
+        assertEquals(File(tmp.root, "sessions/2026-12-20"), dir)
+        dir.mkdirs()
+        assertEquals("20261220_201500", CaptureNaming.stem(dir, now))
+        File(dir, "20261220_201500.mp4").writeText("x")
+        assertEquals("20261220_201500_2", CaptureNaming.stem(dir, now))
+        assertEquals(File(dir, "20261220_201500.json"), CaptureNaming.sidecarFor(File(dir, "20261220_201500.mp4")))
+    }
+}

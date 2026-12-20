@@ -1,0 +1,295 @@
+package com.motcap.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.motcap.capture.CameraView
+import com.motcap.capture.CaptureController
+import com.motcap.capture.CaptureResult
+import com.motcap.capture.CaptureSettings
+import com.motcap.capture.Drill
+import com.motcap.capture.FrameOrientation
+import com.motcap.capture.GravitySampler
+import com.motcap.capture.Grid
+import com.motcap.capture.GridMode
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+
+private enum class Mode { VIDEO, PHOTO }
+
+/** Default camera position per drill, from how the existing footage was filmed. */
+private fun defaultView(drill: Drill) = when (drill) {
+    Drill.PULL_UP -> CameraView.BACK
+    Drill.PUSH_UP -> CameraView.SIDE
+    Drill.TANGO_WALK -> CameraView.SIDE
+}
+
+@Composable
+fun CameraScreen() {
+    val context = LocalContext.current
+    fun granted(p: String) = ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
+
+    var cameraOk by remember { mutableStateOf(granted(Manifest.permission.CAMERA)) }
+    var audioOk by remember { mutableStateOf(granted(Manifest.permission.RECORD_AUDIO)) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        cameraOk = res[Manifest.permission.CAMERA] ?: cameraOk
+        audioOk = res[Manifest.permission.RECORD_AUDIO] ?: audioOk
+    }
+    LaunchedEffect(Unit) {
+        if (!cameraOk || !audioOk) {
+            launcher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+        }
+    }
+
+    if (!cameraOk) {
+        Column(
+            Modifier.fillMaxSize().background(Color.Black).padding(32.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("motcap needs the camera to record.", color = Color.White)
+            Spacer(Modifier.height(16.dp))
+            Button(onClick = { launcher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) }) {
+                Text("Allow camera")
+            }
+        }
+        return
+    }
+
+    CameraContent(withAudio = audioOk)
+}
+
+@Composable
+private fun CameraContent(withAudio: Boolean) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val gravity = remember { GravitySampler(context.applicationContext) }
+    val controller = remember { CaptureController(context.applicationContext, gravity) }
+
+    DisposableEffect(Unit) {
+        gravity.start()
+        onDispose {
+            controller.stopRecording()
+            gravity.stop()
+        }
+    }
+
+    var drill by rememberSaveable { mutableStateOf(Drill.PULL_UP) }
+    var view by rememberSaveable { mutableStateOf(defaultView(Drill.PULL_UP)) }
+    var grid by rememberSaveable { mutableStateOf(GridMode.THIRDS) }
+    var mode by rememberSaveable { mutableStateOf(Mode.VIDEO) }
+    var recording by remember { mutableStateOf(false) }
+    var recordStart by remember { mutableLongStateOf(0L) }
+    var elapsed by remember { mutableLongStateOf(0L) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val orientation by gravity.orientation.collectAsStateWithLifecycle()
+
+    LaunchedEffect(recording) {
+        while (recording) {
+            elapsed = System.currentTimeMillis() - recordStart
+            delay(250)
+        }
+    }
+    LaunchedEffect(message) {
+        if (message != null) { delay(4000); message = null }
+    }
+
+    val onResult: (CaptureResult) -> Unit = { r ->
+        recording = false
+        message = when (r) {
+            is CaptureResult.Saved -> "Saved ${r.media.name} + ${r.sidecar.name}"
+            is CaptureResult.Failed -> r.message
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
+        // Preview box has the recorded aspect ratio, so the guide covers exactly what is saved.
+        Box(Modifier.fillMaxWidth().aspectRatio(9f / 16f, matchHeightConstraintsFirst = true).align(Alignment.CenterHorizontally)) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    PreviewView(ctx).apply {
+                        scaleType = PreviewView.ScaleType.FILL_CENTER
+                        controller.bind(lifecycleOwner, this) { err -> message = err }
+                    }
+                },
+            )
+            GridOverlay(grid, orientation, Modifier.fillMaxSize())
+            StatusBar(orientation, recording, elapsed, Modifier.align(Alignment.TopCenter))
+            message?.let {
+                Text(
+                    it,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp)
+                        .background(Color(0xAA000000), RoundedCornerShape(6.dp)).padding(8.dp),
+                )
+            }
+        }
+
+        Controls(
+            drill = drill, view = view, grid = grid, mode = mode, locked = recording,
+            onDrill = { drill = it; view = defaultView(it) },
+            onView = { view = it },
+            onGrid = { grid = it },
+            onMode = { mode = it },
+            recording = recording,
+            onShutter = {
+                val settings = CaptureSettings(drill, view, grid)
+                when {
+                    mode == Mode.PHOTO -> controller.takePhoto(settings, onResult)
+                    recording -> controller.stopRecording()
+                    else -> controller.startRecording(
+                        settings, withAudio,
+                        onStarted = { recordStart = System.currentTimeMillis(); elapsed = 0; recording = true },
+                        onResult = onResult,
+                    )
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun GridOverlay(mode: GridMode, orientation: FrameOrientation?, modifier: Modifier) {
+    Canvas(modifier) {
+        clipRect {
+            for (s in Grid.segments(size.width, size.height, mode, orientation)) {
+                drawLine(
+                    color = if (s.emphasis) Color(0xFF7CFC9A) else Color(0x99FFFFFF),
+                    start = Offset(s.x0, s.y0),
+                    end = Offset(s.x1, s.y1),
+                    strokeWidth = if (s.emphasis) 3f else 1.5f,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusBar(orientation: FrameOrientation?, recording: Boolean, elapsedMs: Long, modifier: Modifier) {
+    Row(
+        modifier.fillMaxWidth().background(Color(0x66000000)).padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val levelText = orientation?.let {
+            "roll %+.1f°  tilt %+.0f°".format(it.rollDeg, it.cameraElevationDeg)
+        } ?: "no gravity sensor"
+        val level = orientation != null && abs(orientation.rollDeg) < 1.0
+        Text(levelText, color = if (level) Color(0xFF7CFC9A) else Color.White, fontSize = 13.sp)
+        if (recording) {
+            val s = elapsedMs / 1000
+            Text("● %d:%02d".format(s / 60, s % 60), color = Color(0xFFFF5252), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        }
+    }
+}
+
+@Composable
+private fun Controls(
+    drill: Drill, view: CameraView, grid: GridMode, mode: Mode, locked: Boolean, recording: Boolean,
+    onDrill: (Drill) -> Unit, onView: (CameraView) -> Unit, onGrid: (GridMode) -> Unit, onMode: (Mode) -> Unit,
+    onShutter: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+        ChipRow("Drill", Drill.entries, drill, { it.label }, onDrill, enabled = !locked)
+        ChipRow("View", CameraView.entries, view, { it.label }, onView, enabled = !locked)
+        ChipRow("Grid", GridMode.entries, grid, { it.label }, onGrid, enabled = true)
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ModeLabel("Video", mode == Mode.VIDEO, enabled = !locked) { onMode(Mode.VIDEO) }
+            Shutter(mode, recording, onShutter)
+            ModeLabel("Photo", mode == Mode.PHOTO, enabled = !locked) { onMode(Mode.PHOTO) }
+        }
+    }
+}
+
+@Composable
+private fun <T> ChipRow(
+    title: String, items: List<T>, selected: T, label: (T) -> String, onPick: (T) -> Unit, enabled: Boolean,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(end = 2.dp))
+        for (item in items) {
+            FilterChip(
+                selected = item == selected,
+                onClick = { onPick(item) },
+                enabled = enabled,
+                label = { Text(label(item), fontSize = 12.sp) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ModeLabel(text: String, active: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Text(
+        text,
+        color = if (active) Color(0xFFFFD54F) else Color.LightGray,
+        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = enabled, onClick = onClick).padding(12.dp),
+    )
+}
+
+@Composable
+private fun Shutter(mode: Mode, recording: Boolean, onClick: () -> Unit) {
+    val inner = when {
+        mode == Mode.PHOTO -> Color.White
+        recording -> Color(0xFFFF5252)
+        else -> Color(0xFFE53935)
+    }
+    Box(
+        Modifier.size(72.dp).border(4.dp, Color.White, CircleShape).padding(8.dp)
+            .clip(if (recording) RoundedCornerShape(8.dp) else CircleShape)
+            .background(inner).clickable(onClick = onClick),
+    )
+}

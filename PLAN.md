@@ -1,0 +1,127 @@
+# motcap: implementation plan
+
+An Android camera app for recording calisthenics and tango practice and analysing the movement afterwards. Motion analysis is the core and the camera comes second.
+
+Sources: the agreed spec (below) and a study of the footage and desktop pipeline in `the desktop pipeline folder`.
+
+## Agreed spec
+
+- Analysis runs **after recording stops**, never live.
+- What it measures first:
+  - **Calisthenics:** reps and joint angles.
+  - **Tango:** walking path and posture alignment.
+- Capture covers photo and video. The grid is **only a framing guide**: no measurement, no calibration.
+- Built for portrait 30 fps footage, a phone on the ground, side-on and toward-camera views, and strong backlight.
+
+## What the footage requires
+
+| Fact from `the desktop pipeline folder` | Consequence for the app |
+|---|---|
+| Portrait 1080×1920, ~30 fps. The newer Samsung files are HEVC stored landscape with a 90° rotation tag and a variable frame rate | Time everything by presentation timestamp, not frame index. Apply the rotation tag before pose estimation |
+| Phone on the ground, mostly fixed (a few handheld) | Assume a static camera. Record the gravity vector so "vertical" means true vertical, and flag shaky clips instead of stabilising them in v1 |
+| Bright sky and window backlight make dark silhouettes | Meter exposure on the subject while recording. Boost contrast (CLAHE/gamma) only on the frames fed to the pose model |
+| Clips run 5–300 s and include setup before and dismount after | Split each clip into prep, working reps and dismount (the existing `extrema_cycle` trim already does this) |
+| No markers in shot; the grid carries no scale | Report distances in **body units** (torso length or body height), angles in degrees, times in seconds |
+| Tango needs the feet; pull-ups often crop the hands at the top | Use a pose model with foot points. Treat missing points as gaps and interpolate short ones |
+
+## Architecture
+
+- **Language and UI:** Kotlin, Jetpack Compose, single activity. Minimum SDK 29; the target device is a Samsung on Android 16.
+- **Camera:** CameraX with `Preview`, `ImageCapture` and `VideoCapture` (Recorder), locked to portrait at 1080p30. The grid is a Compose `Canvas` over the preview (thirds, centre cross, or a horizon line), drawn on screen only and never burned into the file.
+- **Capture sidecar:** with each clip, save a JSON file with the drill type, camera view, device gravity vector (sampled), exposure settings and timestamps.
+- **Analysis runs as a `WorkManager` job** after recording stops, on clips recorded in the app only (no import of existing videos). It survives the app going to the background and shows progress.
+  1. Decode with `MediaExtractor` + `MediaCodec` into an `ImageReader`, rotation applied. The sample rate is set per recipe: tango recipes use every frame (30 fps); pull-up and push-up recipes use 15 fps, as the desktop recipes do.
+  2. Pre-process: crop around last frame's person box, then contrast boost.
+  3. Pose: **MediaPipe Pose Landmarker (full/heavy) in VIDEO mode** (agreed). It gives 33 points including heels and toes, tracks across frames and runs on the GPU. It sits behind a `PoseEstimator` interface so the desktop models (RTMPose or MoveNet over ONNX Runtime Mobile) could be swapped in later, but no fallback ships in v1.
+  4. Signals → events → metrics, driven by a **recipe** (below).
+  5. Write the results JSON and overlay data next to the clip.
+- **Storage:** Room for sessions, clips and results. Media stays in app storage, with export to the gallery.
+- **Results screen:** video playback with a skeleton and path overlay, a timeline with rep stripes, and per-rep metric cards.
+
+### Modules
+
+```
+app/           Compose UI, navigation
+capture/       CameraX, grid overlay, sidecar writer, gravity sampler
+decode/        MediaCodec frame source (rotation, timestamps, sampling)
+pose/          PoseEstimator interface; MediaPipe implementation
+analysis/      pure Kotlin/JVM: filters, angles, rep detection, tango metrics, recipes
+data/          Room, results JSON
+```
+
+`analysis/` has no Android dependencies, so it runs in plain JVM unit tests against pose JSON exported from the desktop pipeline.
+
+## Recipes
+
+Port the desktop recipe idea (`scripts/motion/recipes/*.yaml`) as JSON assets so adding a drill means writing data, not code:
+
+- **Signal:** a landmark axis (e.g. shoulder `y_up`) or a joint angle (e.g. elbow), choosing the most confident side, low-pass filtered at 1.5 Hz.
+- **Events:** the `extrema_cycle` strategy (peaks and valleys, minimum prominence, minimum rep and phase durations, motion start).
+- **Trim:** a working-rep gate, either a torso fraction or a minimum number of degrees.
+- **Metrics:** which angles and paths to report.
+
+Recipes in v1: `pull_up` (shoulder y_up), `push_up` (elbow angle, gate 55°), `tango_walk_side`, `tango_walk_toward` (both with the hip FE + jerk signals, no rep cycles; like the desktop `hip_fe.yaml`). No other calisthenics drills for now. The user picks the drill before recording; this also chooses the recipe.
+
+## Metrics in v1
+
+### Calisthenics (pull-up and push-up only, for now)
+- Rep count, keeping prep and dismount reps separate from working reps.
+- Per rep: duration of the concentric (lifting) and eccentric (lowering) phases, and the pause at the top and bottom.
+- Joint angles per rep: elbow minimum and maximum (range of motion, lockout), hip angle (kipping or piking), body-line angle (shoulder–hip–ankle) for push-ups.
+- Rep-to-rep consistency: range of motion and tempo spread across the set.
+- Later: path-chord AUC and jerk (MAJ), ported from `phase_metrics.py`.
+
+### Tango walk (body units)
+- **Hip flexion/extension (FE), left and right separately:** the signed angle of the thigh (hip → knee) from **gravity-down vertical**: + is flexion (thigh forward), − is extension. This is the same definition as the desktop `motion.hip_fe` and `recipes/hip_fe.yaml`. It is filtered with a 4th-order Butterworth low-pass at 3 Hz (zero-phase). Tango analyses **all 30 fps** (decided), so jerk sees quicker changes than the desktop's 15 fps. Savitzky–Golay windows are set in seconds, not samples, so they cover the same time span at either rate.
+  - Side-on view: computed from the 2D image thigh vector, rotated to gravity using the sidecar. "Forward" is the walking direction, taken from the hip path.
+  - Toward-camera view: the image plane barely shows the thigh swing, so FE comes from MediaPipe's 3D world landmarks. It is marked lower confidence until validation shows it is good enough.
+  - Per step and per clip: peak flexion, peak extension, range, and the left/right difference.
+- **Jerk:**
+  - FE jerk per leg (deg/s³): the third derivative of filtered FE by Savitzky–Golay (order 3), as `hip_fe.jerk_of` does. It is also split into flexion and extension phases.
+  - Hip-centre jerk magnitude (body units/s³) from the hip path. Summarised as RMS and 95th percentile, as `walk_metrics` does.
+  - Shown as time series under the video, with the high-jerk stretches marked on the timeline.
+- **Side-on view:** hip and foot paths along the walking direction; step length (in leg lengths) and step timing; up-and-down hip bob.
+- **Toward-camera view:** sideways drift of the hips and feet from the walking line (do the steps track one line?); step timing. Depth comes only from change in apparent size, so v1 reports that as a trend, not a distance.
+- **Posture alignment (both views):** angles of the head-over-shoulders, shoulders-over-hips and hips-over-ankle segments against **gravity vertical** (from the sidecar), per frame and per step.
+- Weight transfer onset: when the moving ankle stops (ported from `walk_metrics.weight_transfer_onsets`).
+- Not in v1: hip rotation relative to the shoulders. The desktop needed 3D models (SAM3D) for it, and 2D from one view is unreliable.
+
+## Validation
+
+The desktop pipeline already has ground truth for this footage, so motcap is checked against it:
+
+1. **Analysis parity (JVM tests):** export desktop pose tracks for the 2026-12-11 pull-ups and push-ups and the tango 2026-12-02/03 walks. Run the Kotlin analysis on them and compare against `scorecard.json` / `walk_metrics` / `hip_fe_series.csv`: rep counts must match exactly, phase times within 1 sample, angles within 3°. For the same input series, the Kotlin filter and jerk code must match scipy (`filtfilt`, `savgol_filter`) to within 1%. The desktop data is 15 fps, so these parity tests run the tango recipe at 15 fps; the app itself runs it at 30 fps.
+2. **Pose parity (on device):** this also compares MediaPipe 2D/3D hip FE against the desktop SAM3D FE for the same walks.
+    an instrumented test (not a user-facing feature) pushes desktop clips to the phone with `adb` and runs MediaPipe on them. Compare its keypoints with RTMPose, focusing on backlit clips (tango hallway, calisthenics against the sky).
+3. **Golden set:** about 10 clips per drill recorded with motcap itself, rep counts labelled by hand, kept outside git.
+
+## Milestones
+
+| # | Deliverable | Done when |
+|---|---|---|
+| 1 | Project skeleton, CameraX preview, grid overlay, photo + video capture to portrait 1080p30, sidecar with gravity | Recording on the phone works with a grid on screen and a sidecar beside each clip |
+| 2 | `analysis/` JVM module: filters, angles, `extrema_cycle`, trim, recipe loader + pull-up/push-up recipes | Parity tests pass on exported desktop pose data |
+| 3 | Decode + MediaPipe pose in a WorkManager job, triggered when recording stops | Pose for a 60 s recorded clip finishes in under 2× real time on the target phone |
+| 4 | Results screen: playback, skeleton overlay, rep stripes, rep cards | A recorded pull-up set shows correct reps and elbow angles |
+| 5 | Tango walk recipes: hip FE (left/right) and jerk, paths, posture alignment against gravity, for side and toward-camera views | Side-on FE within 5° RMS of the desktop SAM3D FE on the 12-02/03 walks (30 fps output compared at the desktop's 15 fps timestamps); jerk peaks fall on the same steps |
+| 6 | Backlight handling: subject metering while recording and contrast pre-processing; a warning when pose confidence is low | Backlit golden clips reach pose coverage comparable to front-lit ones |
+| 7 | Export (wanted, lowest priority): results JSON + video in the desktop `videos/<domain>/<session>/{raw,analysis}/` layout, shared as a zip via the Android share sheet | A session from the phone opens in the desktop app |
+
+## Progress
+
+- **Milestone 1: built, not yet tested on a phone (2026-12-20).** Unit tests pass (gravity maths, grid geometry, sidecar format, file naming). Build: `./gradlew :app:assembleDebug`; install: `adb install -r app/build/outputs/apk/debug/app-debug.apk`. Captures go to `/sdcard/Android/data/com.motcap/files/Movies/sessions/<yyyy-MM-dd>/<yyyyMMdd_HHmmss>.{mp4,jpg,json}`.
+  - Drill choices: pull-up, push-up, tango walk. View choices: side-on, toward, back. Grid modes: off, thirds, fine, level (follows gravity, turns green within 1° of level).
+  - Sidecar: drill, view, grid mode, start time, duration, device, stored size and rotation, target fps, gravity samples at 10 Hz, and a summary (true-down vector in the image, roll, camera tilt, spread).
+
+## Decisions (2026-12-20)
+
+1. Pose model: MediaPipe Pose Landmarker.
+2. No import of existing gallery videos; the app analyses only what it records.
+3. Export to the desktop project: wanted, as the last milestone.
+4. Calisthenics drills: pull-ups and push-ups only for now.
+5. Tango stays in v1. Its walk metrics include hip flexion/extension and jerk.
+6. Tango analysis uses all 30 fps.
+
+## Open questions
+
+None right now.
