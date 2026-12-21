@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,7 +59,10 @@ import com.motcap.capture.FrameOrientation
 import com.motcap.capture.GravitySampler
 import com.motcap.capture.Grid
 import com.motcap.capture.GridMode
+import com.motcap.capture.Lens
 import com.motcap.pose.PoseScheduler
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
@@ -72,7 +76,7 @@ private fun defaultView(drill: Drill) = when (drill) {
 }
 
 @Composable
-fun CameraScreen() {
+fun CameraScreen(remotePresses: Flow<Unit> = emptyFlow()) {
     val context = LocalContext.current
     fun granted(p: String) = ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
 
@@ -109,11 +113,11 @@ fun CameraScreen() {
         return
     }
 
-    CameraContent(withAudio = audioOk)
+    CameraContent(withAudio = audioOk, remotePresses = remotePresses)
 }
 
 @Composable
-private fun CameraContent(withAudio: Boolean) {
+private fun CameraContent(withAudio: Boolean, remotePresses: Flow<Unit>) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val gravity = remember { GravitySampler(context.applicationContext) }
@@ -131,6 +135,8 @@ private fun CameraContent(withAudio: Boolean) {
     var view by rememberSaveable { mutableStateOf(defaultView(Drill.PULL_UP)) }
     var grid by rememberSaveable { mutableStateOf(GridMode.THIRDS) }
     var mode by rememberSaveable { mutableStateOf(Mode.VIDEO) }
+    var lens by rememberSaveable { mutableStateOf(Lens.BACK) }
+    LaunchedEffect(lens) { controller.switchLens(lens) }
     var recording by remember { mutableStateOf(false) }
     var recordStart by remember { mutableLongStateOf(0L) }
     var elapsed by remember { mutableLongStateOf(0L) }
@@ -160,7 +166,9 @@ private fun CameraContent(withAudio: Boolean) {
 
     Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
         // Preview box has the recorded aspect ratio, so the guide covers exactly what is saved.
-        Box(Modifier.fillMaxWidth().aspectRatio(9f / 16f, matchHeightConstraintsFirst = true).align(Alignment.CenterHorizontally)) {
+        // The preview takes the space the controls leave, so every control row stays on screen.
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(Modifier.aspectRatio(9f / 16f, matchHeightConstraintsFirst = true)) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
@@ -186,25 +194,34 @@ private fun CameraContent(withAudio: Boolean) {
             }
         }
 
+        }
+
+        val shutter: () -> Unit = {
+            val settings = CaptureSettings(drill, view, grid, controller.lens)
+            when {
+                mode == Mode.PHOTO -> controller.takePhoto(settings, onResult)
+                recording || controller.isRecording -> controller.stopRecording()
+                else -> controller.startRecording(
+                    settings, withAudio,
+                    onStarted = { recordStart = System.currentTimeMillis(); elapsed = 0; recording = true },
+                    onResult = onResult,
+                )
+            }
+        }
+        // A Bluetooth/USB shutter remote presses the same button.
+        val currentShutter by rememberUpdatedState(shutter)
+        LaunchedEffect(remotePresses) { remotePresses.collect { currentShutter() } }
+
         Controls(
             drill = drill, view = view, grid = grid, mode = mode, locked = recording,
             onDrill = { drill = it; view = defaultView(it) },
             onView = { view = it },
             onGrid = { grid = it },
             onMode = { mode = it },
+            lens = lens,
+            onLens = { lens = it },
             recording = recording,
-            onShutter = {
-                val settings = CaptureSettings(drill, view, grid)
-                when {
-                    mode == Mode.PHOTO -> controller.takePhoto(settings, onResult)
-                    recording -> controller.stopRecording()
-                    else -> controller.startRecording(
-                        settings, withAudio,
-                        onStarted = { recordStart = System.currentTimeMillis(); elapsed = 0; recording = true },
-                        onResult = onResult,
-                    )
-                }
-            },
+            onShutter = shutter,
         )
     }
 }
@@ -249,11 +266,13 @@ private fun Controls(
     drill: Drill, view: CameraView, grid: GridMode, mode: Mode, locked: Boolean, recording: Boolean,
     onDrill: (Drill) -> Unit, onView: (CameraView) -> Unit, onGrid: (GridMode) -> Unit, onMode: (Mode) -> Unit,
     onShutter: () -> Unit,
+    lens: Lens, onLens: (Lens) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
         ChipRow("Drill", Drill.entries, drill, { it.label }, onDrill, enabled = !locked)
         ChipRow("View", CameraView.entries, view, { it.label }, onView, enabled = !locked)
         ChipRow("Grid", GridMode.entries, grid, { it.label }, onGrid, enabled = true)
+        ChipRow("Camera", Lens.entries, lens, { it.label }, onLens, enabled = !locked)
         Row(
             Modifier.fillMaxWidth().padding(top = 4.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,

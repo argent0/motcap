@@ -7,6 +7,7 @@ import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
@@ -81,7 +82,9 @@ class PoseWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         var withPose = 0
         var model = ""
         var delegate = ""
+        val pose0 = SystemClock.elapsedRealtimeNanos()
         MediaPipePose(applicationContext).use { pose ->
+            val initNs = SystemClock.elapsedRealtimeNanos() - pose0
             model = "mediapipe/${pose.model.asset.removeSuffix(".task")}"
             delegate = pose.delegate
             val decoded = source.decode(want = sampler::take) { t, planes ->
@@ -114,7 +117,10 @@ class PoseWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 decodeConvertS = totalS - inferNs / 1e9,
                 inferenceS = inferNs / 1e9,
                 totalS = totalS,
+                initS = initNs / 1e9,
+                convertS = convertNs / 1e9,
             )
+            Log.i(TAG_LOG, "pose ${video.name}: $timing")
             return PoseFile(
                 model = model, delegate = delegate,
                 width = conv.uprightWidth, height = conv.uprightHeight,
@@ -155,6 +161,7 @@ class PoseWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         const val KEY_WITH_POSE = "frames_with_pose"
         const val KEY_ERROR = "error"
         const val TAG = "pose"
+        private const val TAG_LOG = "PoseWorker"
         private const val CHANNEL = "analysis"
         private const val NOTIFICATION_ID = 1001
 

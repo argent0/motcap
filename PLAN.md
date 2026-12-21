@@ -32,7 +32,7 @@ Sources: the agreed spec (below) and a study of the footage and desktop pipeline
 - **Analysis runs as a `WorkManager` job** after recording stops, on clips recorded in the app only (no import of existing videos). It survives the app going to the background and shows progress.
   1. Decode with `MediaExtractor` + `MediaCodec` into an `ImageReader`, rotation applied. The sample rate is set per recipe: tango recipes use every frame (30 fps); pull-up and push-up recipes use 15 fps, as the desktop recipes do.
   2. Pre-process: crop around last frame's person box, then contrast boost.
-  3. Pose: **MediaPipe Pose Landmarker (full/heavy) in VIDEO mode** (agreed). It gives 33 points including heels and toes, tracks across frames and runs on the GPU. It sits behind a `PoseEstimator` interface so the desktop models (RTMPose or MoveNet over ONNX Runtime Mobile) could be swapped in later, but no fallback ships in v1.
+  3. Pose: **MediaPipe Pose Landmarker (heavy model) in VIDEO mode** (agreed; heavy for accuracy, decision 8). It gives 33 points including heels and toes, tracks across frames and runs on the GPU. It sits behind a `PoseEstimator` interface so the desktop models (RTMPose or MoveNet over ONNX Runtime Mobile) could be swapped in later, but no fallback ships in v1.
   4. Signals → events → metrics, driven by a **recipe** (below).
   5. Write the results JSON and overlay data next to the clip.
 - **Storage:** Room for sessions, clips and results. Media stays in app storage, with export to the gallery.
@@ -101,7 +101,7 @@ The desktop pipeline already has ground truth for this footage, so motcap is che
 |---|---|---|
 | 1 | Project skeleton, CameraX preview, grid overlay, photo + video capture to portrait 1080p30, sidecar with gravity | Recording on the phone works with a grid on screen and a sidecar beside each clip |
 | 2 | `analysis/` JVM module: filters, angles, `extrema_cycle`, trim, recipe loader + pull-up/push-up recipes | Parity tests pass on exported desktop pose data |
-| 3 | Decode + MediaPipe pose in a WorkManager job, triggered when recording stops | Pose for a 60 s recorded clip finishes in under 2× real time on the target phone |
+| 3 | Decode + MediaPipe pose in a WorkManager job, triggered when recording stops | Pose runs on its own after a recording stops and writes `<stem>.pose.json` beside the clip. No speed target for now (decision 8) |
 | 4 | Results screen: playback, skeleton overlay, rep stripes, rep cards | A recorded pull-up set shows correct reps and elbow angles |
 | 5 | Tango walk recipes: hip FE (left/right) and jerk, paths, posture alignment against gravity, for side and toward-camera views | Side-on FE within 5° RMS of the desktop SAM3D FE on the 12-02/03 walks (30 fps output compared at the desktop's 15 fps timestamps); jerk peaks fall on the same steps |
 | 6 | Backlight handling: subject metering while recording and contrast pre-processing; a warning when pose confidence is low | Backlit golden clips reach pose coverage comparable to front-lit ones |
@@ -131,6 +131,7 @@ The desktop pipeline already has ground truth for this footage, so motcap is che
 5. Tango stays in v1. Its walk metrics include hip flexion/extension and jerk.
 6. Tango analysis uses all 30 fps.
 7. Rep detection low-passes the primary signal first, and the pull-up working-rep gate is 65% of torso length (fixed px only when hips are missing).
+8. (2026-12-21) Precision over speed: analysis runs offline after recording, so there is no speed target for now, and pose uses the heavy (more accurate) MediaPipe model rather than the lighter full one.
 
 ## Open questions
 

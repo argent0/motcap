@@ -91,6 +91,10 @@ data class PoseTiming(
     @SerialName("decode_convert_s") val decodeConvertS: Double,
     @SerialName("inference_s") val inferenceS: Double,
     @SerialName("total_s") val totalS: Double,
+    /** Model load (GPU set-up), included in [totalS]. */
+    @SerialName("init_s") val initS: Double? = null,
+    /** YUV → RGB bitmap only, included in [decodeConvertS]. */
+    @SerialName("convert_s") val convertS: Double? = null,
 ) {
     /** Wall time over video time; the milestone target is below 2. */
     val realtimeFactor: Double get() = if (videoS > 0) totalS / videoS else Double.NaN

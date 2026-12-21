@@ -30,7 +30,12 @@ import java.time.LocalDateTime
 import java.time.OffsetDateTime
 
 /** Choices the user made before pressing the shutter; copied into the sidecar. */
-data class CaptureSettings(val drill: Drill, val cameraView: CameraView, val gridMode: GridMode)
+data class CaptureSettings(
+    val drill: Drill,
+    val cameraView: CameraView,
+    val gridMode: GridMode,
+    val lens: Lens = Lens.BACK,
+)
 
 /** Outcome of one capture, for the UI. */
 sealed interface CaptureResult {
@@ -69,7 +74,21 @@ class CaptureController(
     val rootDir: File
         get() = context.getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES) ?: context.filesDir
 
+    /** Camera currently bound; change it with [switchLens]. */
+    var lens: Lens = Lens.BACK
+        private set
+    private var bound: Triple<LifecycleOwner, PreviewView, (String) -> Unit>? = null
+
+    /** Rebind to the other camera. Ignored while recording. */
+    fun switchLens(to: Lens) {
+        if (to == lens || isRecording) return
+        lens = to
+        bound?.let { (owner, view, onError) -> bind(owner, view, onError) }
+    }
+
     fun bind(owner: LifecycleOwner, previewView: PreviewView, onError: (String) -> Unit) {
+        bound = Triple(owner, previewView, onError)
+        val selector = if (lens == Lens.FRONT) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
             try {
@@ -77,7 +96,7 @@ class CaptureController(
                 provider.unbindAll()
                 preview.surfaceProvider = previewView.surfaceProvider
                 provider.bindToLifecycle(
-                    owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture, videoCapture,
+                    owner, selector, preview, imageCapture, videoCapture,
                 )
             } catch (e: Exception) {
                 onError("Camera failed to start: ${e.message}")
@@ -195,6 +214,7 @@ class CaptureController(
             drill = settings.drill,
             cameraView = settings.cameraView,
             gridMode = settings.gridMode,
+            lens = settings.lens,
             startedAt = started.toString(),
             durationS = durationS?.let { Math.round(it * 1000) / 1000.0 },
             device = DeviceInfo(Build.MANUFACTURER, Build.MODEL, Build.VERSION.SDK_INT),

@@ -18,6 +18,8 @@ data class Sidecar(
     val drill: Drill,
     @SerialName("camera_view") val cameraView: CameraView,
     @SerialName("grid_mode") val gridMode: GridMode,
+    /** Files from before camera switching have no lens; they were all back camera. */
+    val lens: Lens = Lens.BACK,
     /** Wall-clock start, ISO-8601 with offset. */
     @SerialName("started_at") val startedAt: String,
     /** Recording length; null for photos. */

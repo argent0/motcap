@@ -31,6 +31,13 @@ enum class GridMode(val label: String) {
     @SerialName("level") LEVEL("Level"),
 }
 
+/** Which phone camera records. Front-camera video is saved unmirrored (true left/right). */
+@Serializable
+enum class Lens(val label: String) {
+    @SerialName("back") BACK("Back"),
+    @SerialName("front") FRONT("Front"),
+}
+
 @Serializable
 enum class CaptureKind {
     @SerialName("video") VIDEO,

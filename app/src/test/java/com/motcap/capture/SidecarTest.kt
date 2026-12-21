@@ -39,6 +39,16 @@ class SidecarTest {
         assertEquals(s, Sidecar.fromJson(text))
     }
 
+    @Test fun lensIsSavedAndOldFilesMeanBackCamera() {
+        val front = video(emptyList()).copy(lens = Lens.FRONT)
+        val text = front.toJson()
+        assertTrue(text.contains("\"lens\": \"front\""))
+        assertEquals(Lens.FRONT, Sidecar.fromJson(text).lens)
+        val old = text.replace(",\n    \"lens\": \"front\"", "")
+        assertTrue(!old.contains("lens"))
+        assertEquals(Lens.BACK, Sidecar.fromJson(old).lens)
+    }
+
     @Test fun summaryComesFromTheSamples() {
         val summary = video(listOf(GravitySample(0.0, 0f, 9.81f, 0f))).gravity.summary
         assertNotNull(summary)
