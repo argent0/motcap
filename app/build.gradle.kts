@@ -1,9 +1,36 @@
+import java.net.URI
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
+
+// MediaPipe pose models: downloaded once into <repo>/models (git-ignored), packed as assets.
+val poseModelDir = rootProject.layout.projectDirectory.dir("models/mediapipe")
+val poseModels = mapOf(
+    "pose_landmarker_heavy.task" to
+        "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task",
+    "pose_landmarker_full.task" to
+        "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task",
+)
+val downloadPoseModels by tasks.registering {
+    description = "Download the MediaPipe pose models into models/mediapipe"
+    outputs.dir(poseModelDir)
+    doLast {
+        for ((name, url) in poseModels) {
+            val f = poseModelDir.file(name).asFile
+            if (f.exists() && f.length() > 0) continue
+            f.parentFile.mkdirs()
+            val tmp = File(f.parentFile, "$name.part")
+            URI(url).toURL().openStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
+            check(tmp.renameTo(f)) { "could not move $tmp to $f" }
+            logger.lifecycle("downloaded $name (${f.length() / 1_000_000} MB)")
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(downloadPoseModels) }
 
 android {
     namespace = "com.motcap"
@@ -33,6 +60,11 @@ android {
         compose = true
         buildConfig = true
     }
+    androidResources {
+        // MediaPipe memory-maps the model, which needs it stored uncompressed.
+        noCompress += "task"
+    }
+    sourceSets["main"].assets.srcDir(poseModelDir)
 }
 
 dependencies {
@@ -52,6 +84,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
 
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
+    implementation("com.google.mediapipe:tasks-vision:1.4.0")
 
     testImplementation("junit:junit:4.13.2")
 }

@@ -58,6 +58,7 @@ import com.motcap.capture.FrameOrientation
 import com.motcap.capture.GravitySampler
 import com.motcap.capture.Grid
 import com.motcap.capture.GridMode
+import com.motcap.pose.PoseScheduler
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
@@ -82,9 +83,15 @@ fun CameraScreen() {
         audioOk = res[Manifest.permission.RECORD_AUDIO] ?: audioOk
     }
     LaunchedEffect(Unit) {
-        if (!cameraOk || !audioOk) {
-            launcher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+        val wanted = buildList {
+            if (!cameraOk) add(Manifest.permission.CAMERA)
+            if (!audioOk) add(Manifest.permission.RECORD_AUDIO)
+            // The pose job shows its progress as a notification.
+            if (android.os.Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
+        if (wanted.isNotEmpty()) launcher.launch(wanted.toTypedArray())
     }
 
     if (!cameraOk) {
@@ -143,7 +150,10 @@ private fun CameraContent(withAudio: Boolean) {
     val onResult: (CaptureResult) -> Unit = { r ->
         recording = false
         message = when (r) {
-            is CaptureResult.Saved -> "Saved ${r.media.name} + ${r.sidecar.name}"
+            is CaptureResult.Saved -> {
+                if (r.media.extension == "mp4") PoseScheduler.enqueue(context.applicationContext, r.media, r.sidecar)
+                "Saved ${r.media.name} + ${r.sidecar.name}"
+            }
             is CaptureResult.Failed -> r.message
         }
     }
@@ -161,7 +171,10 @@ private fun CameraContent(withAudio: Boolean) {
                 },
             )
             GridOverlay(grid, orientation, Modifier.fillMaxSize())
-            StatusBar(orientation, recording, elapsed, Modifier.align(Alignment.TopCenter))
+            Column(Modifier.align(Alignment.TopCenter)) {
+                StatusBar(orientation, recording, elapsed, Modifier)
+                PoseStatus()
+            }
             message?.let {
                 Text(
                     it,
