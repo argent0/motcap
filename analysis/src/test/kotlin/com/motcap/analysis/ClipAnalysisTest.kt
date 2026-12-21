@@ -57,12 +57,13 @@ class ClipAnalysisTest {
         assertEquals(res, ClipResult.fromJson(res.toJson()))
     }
 
-    @Test fun tangoGetsElbowOnlyAndANote() {
-        val res = ClipAnalysis.analyze(pushUps(), "tango_walk")
+    @Test fun tangoGetsWalkMetricsNotReps() {
+        val res = ClipAnalysis.analyze(TangoWalkTest.sideWalk(), "tango_walk", view = "side")
         assertNull(res.recipe)
         assertTrue(res.reps.isEmpty())
-        assertNotNull(res.elbow)
-        assertNotNull(res.note)
+        assertNull(res.note)
+        assertNotNull(res.walk)
+        assertEquals(res, ClipResult.fromJson(res.toJson()))
     }
 
     @Test fun noPoseGivesANoteNotACrash() {

@@ -26,13 +26,16 @@ data class ClipResult(
     val reps: List<RepCard> = emptyList(),
     /** Elbow angle of the arm tracked best (the arm reps are measured on for push-ups). */
     val elbow: AngleSeries? = null,
+    /** Tango walk metrics (hip FE, jerk, posture, steps); null for other drills. */
+    val walk: WalkMetrics? = null,
     /** Why something is missing (no recipe, too little pose, an analysis error). */
     val note: String? = null,
 ) {
     fun toJson(): String = json.encodeToString(serializer(), this)
 
     companion object {
-        const val SCHEMA = "motcap.results.v1"
+        /** v3 (milestone 5) adds [walk], hip FE side-on only; older files are recomputed. */
+        const val SCHEMA = "motcap.results.v3"
         private val json = Json { encodeDefaults = true; explicitNulls = false; ignoreUnknownKeys = true }
         fun fromJson(text: String): ClipResult = json.decodeFromString(serializer(), text)
     }
@@ -69,9 +72,13 @@ object ClipAnalysis {
     /** Recipe per drill; drills not listed get pose and elbow angles only. */
     val RECIPE_FOR_DRILL = mapOf("pull_up" to "pull_up", "push_up" to "push_up")
 
-    const val NO_RECIPE_NOTE = "Skeleton only for now: walk metrics (hip flexion/extension, jerk, paths) come in milestone 5"
+    const val WALK_DRILL = "tango_walk"
 
-    fun analyze(pose: PoseFile, drill: String): ClipResult {
+    /**
+     * @param view the sidecar's camera view (`side`, `toward`, `back`); used by tango walks.
+     * @param cameraDown gravity-down in camera axes from the sidecar ([TangoWalk.cameraDownFromGravity]).
+     */
+    fun analyze(pose: PoseFile, drill: String, view: String = "toward", cameraDown: DoubleArray? = null): ClipResult {
         val tracks = pose.toTracks()
         val withPose = pose.frames.count { it.xy != null }
         if (withPose < 5) return ClipResult(drill = drill, note = "Pose found in only $withPose frames")
@@ -79,8 +86,15 @@ object ClipAnalysis {
         val elbow = elbowSig?.let { s ->
             AngleSeries(s.joint, s.side, tracks.t.map { r(it, 3) }, s.degrees.map { if (it.isFinite()) r(it, 1) else null })
         }
+        if (drill == WALK_DRILL) {
+            return try {
+                ClipResult(drill = drill, elbow = elbow, walk = TangoWalk.analyze(pose, view, cameraDown))
+            } catch (e: Exception) {
+                ClipResult(drill = drill, elbow = elbow, note = "Walk analysis failed: ${e.message}")
+            }
+        }
         val recipeId = RECIPE_FOR_DRILL[drill]
-            ?: return ClipResult(drill = drill, elbow = elbow, note = NO_RECIPE_NOTE)
+            ?: return ClipResult(drill = drill, elbow = elbow, note = "No analysis for drill $drill")
         val rep = try {
             RecipeRunner.run(Recipe.builtin(recipeId), tracks)
         } catch (e: Exception) {

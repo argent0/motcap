@@ -73,8 +73,8 @@ Recipes in v1: `pull_up` (shoulder y_up), `push_up` (elbow angle, gate 55°), `t
 
 ### Tango walk (body units)
 - **Hip flexion/extension (FE), left and right separately:** the signed angle of the thigh (hip → knee) from **gravity-down vertical**: + is flexion (thigh forward), − is extension. This is the same definition as the desktop `motion.hip_fe` and `recipes/hip_fe.yaml`. It is filtered with a 4th-order Butterworth low-pass at 3 Hz (zero-phase). Tango analyses **all 30 fps** (decided), so jerk sees quicker changes than the desktop's 15 fps. Savitzky–Golay windows are set in seconds, not samples, so they cover the same time span at either rate.
-  - Side-on view: computed from the 2D image thigh vector, rotated to gravity using the sidecar. "Forward" is the walking direction, taken from the hip path.
-  - Toward-camera view: the image plane barely shows the thigh swing, so FE comes from MediaPipe's 3D world landmarks. It is marked lower confidence until validation shows it is good enough.
+  - Side-on view only: computed from the 2D image thigh vector, rotated to gravity using the sidecar. "Forward" is the walking direction, taken from the hip path.
+  - Toward-camera and back views: no FE (decision 9). The thigh swings in depth there, and MediaPipe's 3D world landmarks were not good enough.
   - Per step and per clip: peak flexion, peak extension, range, and the left/right difference.
 - **Jerk:**
   - FE jerk per leg (deg/s³): the third derivative of filtered FE by Savitzky–Golay (order 3), as `hip_fe.jerk_of` does. It is also split into flexion and extension phases.
@@ -103,7 +103,7 @@ The desktop pipeline already has ground truth for this footage, so motcap is che
 | 2 | `analysis/` JVM module: filters, angles, `extrema_cycle`, trim, recipe loader + pull-up/push-up recipes | Parity tests pass on exported desktop pose data |
 | 3 | Decode + MediaPipe pose in a WorkManager job, triggered when recording stops | Pose runs on its own after a recording stops and writes `<stem>.pose.json` beside the clip. No speed target for now (decision 8) |
 | 4 | Results screen: playback, skeleton overlay, rep stripes, rep cards | A recorded pull-up set shows correct reps and elbow angles |
-| 5 | Tango walk recipes: hip FE (left/right) and jerk, paths, posture alignment against gravity, for side and toward-camera views | Side-on FE within 5° RMS of the desktop SAM3D FE on the 12-02/03 walks (30 fps output compared at the desktop's 15 fps timestamps); jerk peaks fall on the same steps |
+| 5 | Tango walk recipes: hip FE (left/right) and jerk (side-on only, decision 9), paths, posture alignment against gravity, steps | Side-on FE checked against a reference on real side-on walks (none exist yet: every desktop walk is filmed toward the camera) |
 | 6 | Backlight handling: subject metering while recording and contrast pre-processing; a warning when pose confidence is low | Backlit golden clips reach pose coverage comparable to front-lit ones |
 | 7 | Export (wanted, lowest priority): results JSON + video in the desktop `videos/<domain>/<session>/{raw,analysis}/` layout, shared as a zip via the Android share sheet | A session from the phone opens in the desktop app |
 
@@ -124,8 +124,18 @@ The desktop pipeline already has ground truth for this footage, so motcap is che
 
 - **Milestone 3: done (2026-12-21).** After a recording stops, a WorkManager job decodes the clip (MediaCodec, rotation applied), runs MediaPipe Pose Landmarker heavy on the GPU at the drill's rate (15 fps reps, 30 fps tango) and writes `<stem>.pose.json`. On a Galaxy A53 it runs at about 1.5–3.7× the clip length (no target, decision 8). Also added: Bluetooth shutter remotes (volume-up/Enter etc.; tested with an "AB Shutter3"), front/back camera switch (`lens` in the sidecar; front video saved unmirrored).
 
-- **Milestone 4: built (2026-12-21), uncommitted.** The job also writes `<stem>.results.json` (`ClipAnalysis`: reps from the drill's recipe, elbow angle of the better-tracked arm, per-rep up/down time and elbow range). A "Clips" button opens the recording list; each clip opens a results screen: playback (Media3) with the skeleton drawn on it, the elbow-angle chart with rep stripes and a playhead (tap to seek), and rep cards (tap to seek). Tango clips show the skeleton only until milestone 5. Clips analysed before this compute their results when first opened.
+- **Milestone 4: done (2026-12-21).** The job also writes `<stem>.results.json` (`ClipAnalysis`: reps from the drill's recipe, elbow angle of the better-tracked arm, per-rep up/down time and elbow range). A "Clips" button opens the recording list; each clip opens a results screen: playback (Media3) with the skeleton drawn on it, the elbow-angle chart with rep stripes and a playhead (tap to seek), and rep cards (tap to seek). Tango clips show the skeleton only until milestone 5. Clips analysed before this compute their results when first opened.
   - Not yet checked against a real push-up or pull-up set recorded on the phone. In a synthetic test, a set that starts and ends on a perfectly flat lockout counts one rep fewer than it has, because the recipe (like the desktop's) needs a top on each side of a rep.
+
+- **Milestone 5: built (2026-12-21), uncommitted.** Tango walk clips get walk results (`TangoWalk`, in `<stem>.results.json` as `walk`; results schema v3, older files are recomputed on open).
+  - **Side-on:** hip FE per leg from the 2D thigh against gravity-down (the sidecar's roll), 3 Hz low-pass; FE jerk (Savitzky–Golay, 0.6 s window); peak flexion/extension and left/right difference; steps from flexion peaks; step length in leg lengths; trunk, head and hips-over-ankles lean (+ forward).
+  - **Toward / back:** side tilt of the trunk and head, steps from the feet (the front foot sits lower in the image), sideways wander of the hips. No FE or forward lean (decision 9).
+  - **All views:** hip-centre jerk in torso lengths/s³ with the top 10% marked on the timeline, a fading hip path on the video, and a warning when hips and knees are clearly visible in under 60% of frames (their low-visibility frames are left out).
+  - Results screen: FE chart (side-on) or side-tilt chart, lean chart, and a list of measures.
+  - Checked: synthetic side-on and toward walks (tests), and the phone's two tango clips (toward, front camera). In the 20 s one the knees were in shot in only 42% of frames.
+  - Toward-camera FE was tried and dropped: MediaPipe world landmarks against the desktop SAM3D FE on the seven 12-02/03 walks gave 8.4° RMS (target 5°), with under half the thigh swing on the 12-02 walks. MediaPipe's world axes also ignore the camera's pitch (a 20° phone tilt left the world trunk within 7° of image vertical).
+  - Also added: a Share button on the results screen that sends the clip's video through Android's share sheet (WhatsApp etc.), via a FileProvider.
+  - Not yet checked: side-on FE on a real walk (no side-on reference exists), and foot-based steps on a full toward-camera walk.
 
 ## Decisions (2026-12-20)
 
@@ -137,6 +147,7 @@ The desktop pipeline already has ground truth for this footage, so motcap is che
 6. Tango analysis uses all 30 fps.
 7. Rep detection low-passes the primary signal first, and the pull-up working-rep gate is 65% of torso length (fixed px only when hips are missing).
 8. (2026-12-21) Precision over speed: analysis runs offline after recording, so there is no speed target for now, and pose uses the heavy (more accurate) MediaPipe model rather than the lighter full one.
+9. (2026-12-21) Hip flexion/extension is measured on side-on clips only. A toward-camera view isn't suited to it (the thigh swings in depth). Correct form matters more than rep counts.
 
 ## Open questions
 

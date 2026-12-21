@@ -51,6 +51,7 @@ import androidx.media3.ui.PlayerView
 import com.motcap.analysis.ClipResult
 import com.motcap.analysis.PoseFile
 import com.motcap.analysis.RepCard
+import com.motcap.analysis.WalkMetrics
 import com.motcap.results.Clip
 import com.motcap.results.ClipStore
 import com.motcap.results.Skeleton
@@ -63,6 +64,9 @@ private val RIGHT = Color(0xFFFF8A65)
 private val CENTRE = Color(0xFFE0E0E0)
 private val WORKING = Color(0xFF7CFC9A)
 private val PREP = Color(0xFF9E9E9E)
+private val JERK = Color(0xFFFF5252)
+private val TRUNK = Color(0xFFFFD54F)
+private val HEAD = Color(0xFFB39DDB)
 
 /** Playback with the skeleton on top, the elbow-angle chart with rep stripes, and rep cards. */
 @OptIn(UnstableApi::class)
@@ -101,8 +105,9 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
             TextButton(onClick = onBack) { Text("‹ Recordings") }
             Text(
                 listOfNotNull(clip.sidecar?.drill?.label, clip.stem).joinToString(" · "),
-                color = Color.White, fontSize = 15.sp,
+                color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f),
             )
+            TextButton(onClick = { shareClip(context, video) }) { Text("Share") }
         }
 
         // Video keeps its upright aspect so pose pixels map straight onto it.
@@ -120,7 +125,7 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
                         }
                     },
                 )
-                if (p != null) SkeletonOverlay(p, tNow, Modifier.fillMaxSize().clipToBounds())
+                if (p != null) SkeletonOverlay(p, tNow, trail = result?.walk != null, Modifier.fillMaxSize().clipToBounds())
             }
         }
 
@@ -130,6 +135,7 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
                 !loaded -> Text("Loading…", color = Color.LightGray)
                 p == null -> Text("Not analysed yet. The analysis runs after recording; check back in a minute.", color = Color.LightGray)
                 res == null -> Text("Pose found, but the results could not be computed.", color = Color(0xFFFF8A80))
+                res.walk != null -> WalkResults(res.walk!!, tNow, seek)
                 else -> {
                     Summary(res)
                     // Elbow angle only means something for the rep drills (arms swing toward the camera in tango).
@@ -142,9 +148,24 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
 }
 
 @Composable
-private fun SkeletonOverlay(pose: PoseFile, tNow: Double, modifier: Modifier) {
+private fun SkeletonOverlay(pose: PoseFile, tNow: Double, trail: Boolean, modifier: Modifier) {
     val maxGap = 1.5 / pose.sampleFps
+    val hipPath = remember(pose, trail) { if (trail) Skeleton.hipPath(pose) else emptyList() }
     Canvas(modifier) {
+        if (hipPath.isNotEmpty()) {
+            // Hip-centre path over the last 3 s, fading out.
+            val sx = size.width / pose.width; val sy = size.height / pose.height
+            var prev: Offset? = null
+            for ((t, x, y) in hipPath) {
+                if (t > tNow || t < tNow - 3.0) { prev = null; continue }
+                val o = Offset(x * sx, y * sy)
+                prev?.let { a ->
+                    val alpha = (1 - (tNow - t) / 3.0).toFloat().coerceIn(0.1f, 1f)
+                    drawLine(TRUNK.copy(alpha = alpha), a, o, strokeWidth = 2.5.dp.toPx())
+                }
+                prev = o
+            }
+        }
         val f = Skeleton.frameAt(pose.frames, tNow, maxGap) ?: return@Canvas
         val xy = f.xy ?: return@Canvas
         val sx = size.width / pose.width
@@ -243,4 +264,133 @@ private fun RepList(reps: List<RepCard>, tNow: Double, seek: (Double) -> Unit) {
     }
 }
 
+/** Opens Android's share sheet (WhatsApp, Gmail, Drive…) with the clip's video. */
+private fun shareClip(context: android.content.Context, video: File) {
+    val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.share", video)
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+        type = "video/mp4"
+        putExtra(android.content.Intent.EXTRA_STREAM, uri)
+        clipData = android.content.ClipData.newRawUri(video.name, uri)
+        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(android.content.Intent.createChooser(send, "Share clip"))
+}
+
 private fun roleLabel(role: String) = when (role) { "prep" -> "warm-up"; else -> role }
+
+// ---- tango walk ------------------------------------------------------------------------
+
+/** Hip FE and posture charts plus a list of walk measures. */
+@Composable
+private fun WalkResults(w: WalkMetrics, tNow: Double, seek: (Double) -> Unit) {
+    val steps = w.steps.size
+    Text(
+        buildString {
+            append(if (steps == 1) "1 step" else "$steps steps")
+            w.stepPeriodS?.let { append(" · one every %.2f s".format(it)) }
+        },
+        color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+    )
+    val feL = w.feL; val feR = w.feR
+    if (feL != null && feR != null) {
+        Text(
+            "Hip flexion (+) / extension (−), left and right. Red: jerkiest 10% of the hip path. Tap to jump.",
+            color = Color.Gray, fontSize = 12.sp,
+        )
+        SeriesChart(
+            w.t, listOf(feL to LEFT, feR to RIGHT), w.highJerk, w.steps.map { it.t }, tNow, seek,
+            Modifier.fillMaxWidth().height(100.dp).padding(vertical = 4.dp),
+        )
+    }
+    val sideOn = feL != null
+    val trunk = w.lean[if (sideOn) "trunk" else "trunk_side"]; val head = w.lean[if (sideOn) "head" else "head_side"]
+    if (trunk != null) {
+        Text(
+            (if (sideOn) "Lean from vertical (+ forward)" else "Side tilt from vertical (+ to image right)") +
+                ": trunk (yellow), head (purple)" +
+                if (feL == null) ". Red: jerkiest 10% of the hip path. Tap to jump." else "",
+            color = Color.Gray, fontSize = 12.sp,
+        )
+        SeriesChart(
+            w.t, listOfNotNull(trunk to TRUNK, head?.let { it to HEAD }),
+            if (feL == null) w.highJerk else emptyList(), if (feL == null) w.steps.map { it.t } else emptyList(), tNow, seek,
+            Modifier.fillMaxWidth().height(70.dp).padding(vertical = 4.dp),
+        )
+    }
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        items(walkRows(w)) { (label, value, warn) ->
+            Row(
+                Modifier.fillMaxWidth().background(Color(0xFF151515), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(label, color = if (warn) Color(0xFFFFB74D) else Color.LightGray, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                if (value.isNotEmpty()) Text(value, color = Color.White, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+private fun walkRows(w: WalkMetrics): List<Triple<String, String, Boolean>> {
+    val rows = ArrayList<Triple<String, String, Boolean>>()
+    w.note?.let { rows += Triple(it, "", true) }
+    if (w.feL == null) rows += Triple(
+        "Filmed toward or away from the camera: hip flexion/extension and forward lean need a side-on " +
+            "view, so this clip shows side tilt, steps and hip path only.", "", true)
+    if (w.gravity != "sidecar") rows += Triple("No phone tilt recorded: assumed the phone stood level.", "", true)
+    val l = w.left; val r = w.right
+    if (l != null && r != null) {
+        rows += Triple("Hip flexion, peak (L · R)", "%.0f° · %.0f°".format(l.flexP95Deg, r.flexP95Deg), false)
+        rows += Triple("Hip extension, peak (L · R)", "%.0f° · %.0f°".format(l.extP95Deg, r.extP95Deg), false)
+        rows += Triple("Left/right difference (flex · ext)", "%.0f° · %.0f°".format(w.asymFlexDeg ?: 0.0, w.asymExtDeg ?: 0.0), false)
+        rows += Triple("Hip FE jerk, p95 (L · R, °/s³)", "%.0f · %.0f".format(l.jerkP95, r.jerkP95), false)
+    }
+    fun lean(key: String, label: String) = w.leanSummary[key]?.let {
+        rows += Triple(label, "%+.0f° (%+.0f to %+.0f)".format(it.medianDeg, it.p5Deg, it.p95Deg), false)
+    }
+    lean("trunk", "Trunk lean, shoulders over hips")
+    lean("head", "Head over shoulders")
+    lean("legs", "Hips over ankles")
+    lean("trunk_side", "Trunk side tilt (+ to image right)")
+    lean("head_side", "Head side tilt, over shoulders")
+    w.stepCv?.let { rows += Triple("Step timing spread", "%.0f%%".format(it * 100), false) }
+    w.stepLengthLegs?.let { rows += Triple("Step length", "%.2f leg lengths".format(it), false) }
+    w.lateralDriftRms?.let { rows += Triple("Sideways wander of the hips", "%.2f torso lengths".format(it), false) }
+    rows += Triple("Hip jerk, RMS · p95 (torso lengths/s³)", "%.1f · %.1f".format(w.hipJerkRms, w.hipJerkP95), false)
+    return rows
+}
+
+/** Time series with a zero line, optional shaded spans and tick marks, and the playhead. */
+@Composable
+private fun SeriesChart(
+    t: List<Double>, lines: List<Pair<List<Double?>, Color>>, spans: List<List<Double>>, ticks: List<Double>,
+    tNow: Double, seek: (Double) -> Unit, modifier: Modifier,
+) {
+    val tEnd = t.lastOrNull()?.takeIf { it > 0 } ?: return
+    val values = lines.flatMap { it.first }.filterNotNull()
+    if (values.isEmpty()) return
+    val lo = minOf(values.min(), -5.0); val hi = maxOf(values.max(), 5.0)
+    Canvas(
+        modifier
+            .background(Color(0xFF111111), RoundedCornerShape(6.dp))
+            .pointerInput(tEnd) { detectTapGestures { o -> seek(o.x / size.width * tEnd) } },
+    ) {
+        fun x(v: Double) = (v / tEnd * size.width).toFloat()
+        fun y(v: Double) = ((hi - v) / (hi - lo) * size.height).toFloat()
+        for (s in spans) if (s.size == 2) drawRect(JERK.copy(alpha = 0.22f), Offset(x(s[0]), 0f), Size(x(s[1]) - x(s[0]), size.height))
+        drawLine(Color(0xFF444444), Offset(0f, y(0.0)), Offset(size.width, y(0.0)), strokeWidth = 1f)
+        for (tk in ticks) drawLine(Color(0xFF666666), Offset(x(tk), size.height - 6.dp.toPx()), Offset(x(tk), size.height), strokeWidth = 2f)
+        for ((series, col) in lines) {
+            val path = Path()
+            var pen = false
+            for (i in t.indices) {
+                val v = series.getOrNull(i)
+                if (v == null) { pen = false; continue }
+                if (pen) path.lineTo(x(t[i]), y(v)) else path.moveTo(x(t[i]), y(v))
+                pen = true
+            }
+            drawPath(path, col, style = Stroke(width = 2.dp.toPx()))
+        }
+        drawLine(Color.White, Offset(x(tNow), 0f), Offset(x(tNow), size.height), strokeWidth = 1.5.dp.toPx())
+    }
+}

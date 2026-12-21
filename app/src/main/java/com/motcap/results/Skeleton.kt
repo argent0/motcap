@@ -45,4 +45,14 @@ object Skeleton {
         val best = listOfNotNull(frames.getOrNull(lo - 1), frames[lo]).minBy { kotlin.math.abs(it.t - tSeconds) }
         return if (kotlin.math.abs(best.t - tSeconds) <= maxGapS) best else null
     }
+
+    /** Hip-centre point per frame with a pose: (t, x px, y px), both hips visible. */
+    fun hipPath(pose: com.motcap.analysis.PoseFile): List<Triple<Double, Float, Float>> {
+        val l = i("left_hip"); val r = i("right_hip")
+        return pose.frames.mapNotNull { f ->
+            val xy = f.xy ?: return@mapNotNull null
+            if (xy[3 * l + 2] < MIN_VISIBILITY || xy[3 * r + 2] < MIN_VISIBILITY) return@mapNotNull null
+            Triple(f.t, (xy[3 * l] + xy[3 * r]) / 2, (xy[3 * l + 1] + xy[3 * r + 1]) / 2)
+        }
+    }
 }

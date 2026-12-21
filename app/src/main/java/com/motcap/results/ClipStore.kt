@@ -3,8 +3,13 @@ package com.motcap.results
 import com.motcap.analysis.ClipAnalysis
 import com.motcap.analysis.ClipResult
 import com.motcap.analysis.PoseFile
+import com.motcap.analysis.TangoWalk
+import com.motcap.capture.CameraView
 import com.motcap.capture.CaptureNaming
 import com.motcap.capture.Drill
+import com.motcap.capture.Gravity
+import com.motcap.capture.GravityReading
+import com.motcap.capture.Lens
 import com.motcap.capture.Sidecar
 import java.io.File
 
@@ -34,16 +39,32 @@ object ClipStore {
         Drill.TANGO_WALK, null -> "tango_walk"
     }
 
+    fun viewId(view: CameraView?): String = when (view) {
+        CameraView.SIDE -> "side"
+        CameraView.TOWARD, null -> "toward"
+        CameraView.BACK -> "back"
+    }
+
+    /** Gravity-down in camera axes from the sidecar's mean gravity reading; null without samples. */
+    fun cameraDown(sidecar: Sidecar?): DoubleArray? {
+        val samples = sidecar?.gravity?.samples?.takeIf { it.isNotEmpty() } ?: return null
+        val g = Gravity.mean(samples.map { GravityReading(it.x, it.y, it.z) })
+        if (g.norm < 1e-3) return null
+        return TangoWalk.cameraDownFromGravity(g.x.toDouble(), g.y.toDouble(), g.z.toDouble(), sidecar.lens == Lens.FRONT)
+    }
+
     fun loadPose(clip: Clip): PoseFile? =
         if (clip.poseFile.exists()) runCatching { PoseFile.fromJson(clip.poseFile.readText()) }.getOrNull() else null
 
     /**
      * Results for [clip]: read `<stem>.results.json`, or compute it from the pose file and save
-     * it (clips analysed before results existed). Null when there is no pose yet.
+     * it (clips analysed before results existed, or by an older results schema). Null when
+     * there is no pose yet.
      */
     fun results(clip: Clip, pose: PoseFile? = null): ClipResult? {
         if (clip.resultsFile.exists()) {
-            runCatching { return ClipResult.fromJson(clip.resultsFile.readText()) }
+            runCatching { ClipResult.fromJson(clip.resultsFile.readText()) }.getOrNull()
+                ?.takeIf { it.schema == ClipResult.SCHEMA }?.let { return it }
         }
         val p = pose ?: loadPose(clip) ?: return null
         return compute(clip, p)
@@ -51,7 +72,8 @@ object ClipStore {
 
     /** Run the analysis and write `<stem>.results.json` (atomically). */
     fun compute(clip: Clip, pose: PoseFile): ClipResult {
-        val res = ClipAnalysis.analyze(pose, drillId(clip.sidecar?.drill))
+        val sc = clip.sidecar
+        val res = ClipAnalysis.analyze(pose, drillId(sc?.drill), viewId(sc?.cameraView), cameraDown(sc))
         val tmp = File(clip.resultsFile.parentFile, clip.resultsFile.name + ".tmp")
         tmp.writeText(res.toJson())
         tmp.renameTo(clip.resultsFile)
