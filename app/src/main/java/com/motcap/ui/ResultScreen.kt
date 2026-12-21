@@ -52,6 +52,7 @@ import com.motcap.analysis.ClipResult
 import com.motcap.analysis.PoseFile
 import com.motcap.analysis.RepCard
 import com.motcap.analysis.WalkMetrics
+import com.motcap.diag.FieldLog
 import com.motcap.results.Clip
 import com.motcap.results.ClipStore
 import com.motcap.results.Skeleton
@@ -81,7 +82,12 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
         withContext(Dispatchers.IO) {
             val p = ClipStore.loadPose(clip)
             pose = p
-            result = runCatching { ClipStore.results(clip, p) }.getOrNull()
+            result = runCatching { ClipStore.results(clip, p) }
+                .onFailure { FieldLog.e("results", "results for ${video.name} failed", it) }
+                .getOrNull()
+            FieldLog.i("results", "open ${video.name}: pose ${if (p == null) "missing" else "${p.frames.size} frames"}, " +
+                "results ${result?.let { it.walk?.let { w -> "walk ${w.view}, ${w.steps.size} steps" } ?: "${it.nWorking} reps" } ?: "none"}" +
+                (result?.note?.let { "; note: $it" } ?: ""))
         }
         loaded = true
     }
@@ -90,6 +96,11 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(video.toURI().toString()))
             repeatMode = ExoPlayer.REPEAT_MODE_ALL
+            addListener(object : androidx.media3.common.Player.Listener {
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    FieldLog.e("results", "playback of ${video.name} failed: ${error.errorCodeName}", error)
+                }
+            })
             prepare()
         }
     }
@@ -266,14 +277,20 @@ private fun RepList(reps: List<RepCard>, tNow: Double, seek: (Double) -> Unit) {
 
 /** Opens Android's share sheet (WhatsApp, Gmail, Drive…) with the clip's video. */
 private fun shareClip(context: android.content.Context, video: File) {
-    val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.share", video)
-    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-        type = "video/mp4"
-        putExtra(android.content.Intent.EXTRA_STREAM, uri)
-        clipData = android.content.ClipData.newRawUri(video.name, uri)
-        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    try {
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.share", video)
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "video/mp4"
+            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            clipData = android.content.ClipData.newRawUri(video.name, uri)
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(android.content.Intent.createChooser(send, "Share clip"))
+        FieldLog.i("share", "share sheet opened for ${video.name} (%.1f MB)".format(video.length() / 1e6))
+    } catch (e: Exception) {
+        FieldLog.e("share", "share ${video.name} failed", e)
+        android.widget.Toast.makeText(context, "Share failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
     }
-    context.startActivity(android.content.Intent.createChooser(send, "Share clip"))
 }
 
 private fun roleLabel(role: String) = when (role) { "prep" -> "warm-up"; else -> role }

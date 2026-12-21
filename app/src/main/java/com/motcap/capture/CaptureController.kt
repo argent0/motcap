@@ -1,5 +1,6 @@
 package com.motcap.capture
 
+import com.motcap.diag.FieldLog
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.MediaMetadataRetriever
@@ -82,6 +83,7 @@ class CaptureController(
     /** Rebind to the other camera. Ignored while recording. */
     fun switchLens(to: Lens) {
         if (to == lens || isRecording) return
+        FieldLog.i("camera", "switch to ${to.name.lowercase()} camera")
         lens = to
         bound?.let { (owner, view, onError) -> bind(owner, view, onError) }
     }
@@ -98,7 +100,10 @@ class CaptureController(
                 provider.bindToLifecycle(
                     owner, selector, preview, imageCapture, videoCapture,
                 )
+                FieldLog.i("camera", "bound ${lens.name.lowercase()} camera")
             } catch (e: Exception) {
+                FieldLog.e("camera", "bind ${lens.name.lowercase()} camera failed", e)
+                FieldLog.captureLogcat("camera bind failed")
                 onError("Camera failed to start: ${e.message}")
             }
         }, mainExecutor)
@@ -118,10 +123,12 @@ class CaptureController(
                     height = info?.resolution?.height ?: 0,
                     rotationDegrees = info?.rotationDegrees ?: 0,
                 )
+                FieldLog.i("capture", "photo ${file.name} ${media.width}x${media.height}")
                 onResult(writeSidecar(file, CaptureKind.PHOTO, settings, started, null, media, samples))
             }
 
             override fun onError(exception: ImageCaptureException) {
+                FieldLog.e("capture", "photo failed", exception)
                 file.delete()
                 onResult(CaptureResult.Failed("Photo failed: ${exception.message}"))
             }
@@ -145,6 +152,8 @@ class CaptureController(
         recording = pending.start(mainExecutor) { event ->
             when (event) {
                 is VideoRecordEvent.Start -> {
+                    FieldLog.i("capture", "recording ${file.name}: ${settings.drill} ${settings.cameraView} " +
+                        "${settings.lens} camera, audio $withAudio; ${FieldLog.status(context)}")
                     gravity.beginRecording(SystemClock.elapsedRealtimeNanos())
                     onStarted()
                 }
@@ -154,7 +163,12 @@ class CaptureController(
                     val usable = event.error == VideoRecordEvent.Finalize.ERROR_NONE ||
                         (file.exists() && file.length() > 0 &&
                             event.error != VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA)
+                    FieldLog.i("capture", "stopped ${file.name}: %.1f s, %.1f MB, finalize error %d%s".format(
+                        event.recordingStats.recordedDurationNanos / 1e9, file.length() / 1e6, event.error,
+                        event.cause?.let { " (${it.message})" } ?: ""))
                     if (!usable) {
+                        FieldLog.e("capture", "recording ${file.name} unusable, deleted", event.cause)
+                        FieldLog.captureLogcat("recording failed")
                         file.delete()
                         onResult(CaptureResult.Failed("Recording failed (error ${event.error}): ${event.cause?.message}"))
                     } else {
@@ -226,6 +240,7 @@ class CaptureController(
             out.writeText(sidecar.toJson())
             CaptureResult.Saved(media, out)
         } catch (e: Exception) {
+            FieldLog.e("capture", "sidecar for ${media.name} failed", e)
             CaptureResult.Failed("Saved ${media.name} but the sidecar failed: ${e.message}")
         }
     }

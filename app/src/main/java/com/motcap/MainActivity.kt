@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.motcap.capture.RemoteShutter
+import com.motcap.diag.FieldLog
 import com.motcap.ui.CameraScreen
 import com.motcap.ui.ClipsScreen
 import com.motcap.ui.ResultScreen
@@ -35,6 +36,9 @@ class MainActivity : ComponentActivity() {
                 // "camera", "clips", or the path of the video whose results are open.
                 var screen by rememberSaveable { mutableStateOf("camera") }
                 onCamera = screen == "camera"
+                androidx.compose.runtime.LaunchedEffect(screen) {
+                    FieldLog.i("ui", "screen ${if (screen.startsWith("/")) "results " + File(screen).name else screen}")
+                }
                 BackHandler(enabled = screen != "camera") {
                     screen = if (screen == "clips") "camera" else "clips"
                 }
@@ -51,11 +55,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        FieldLog.i("app", "foreground; ${FieldLog.status(this)}")
+    }
+
+    override fun onStop() {
+        FieldLog.i("app", "background")
+        FieldLog.captureLogcat("app to background")
+        super.onStop()
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
             Log.i(TAG, "key ${KeyEvent.keyCodeToString(event.keyCode)} from ${event.device?.name}")
         }
-        if (onCamera && remote.onKey(event.keyCode, event.action, event.repeatCount, event.eventTime)) return true
+        if (onCamera && remote.onKey(event.keyCode, event.action, event.repeatCount, event.eventTime)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                FieldLog.i("remote", "shutter key ${KeyEvent.keyCodeToString(event.keyCode)} from ${event.device?.name}")
+            }
+            return true
+        }
         return super.dispatchKeyEvent(event)
     }
 

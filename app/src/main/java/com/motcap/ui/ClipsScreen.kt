@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.motcap.analysis.ClipResult
+import com.motcap.diag.FieldLog
 import com.motcap.results.Clip
 import com.motcap.results.ClipStore
 import kotlinx.coroutines.Dispatchers
@@ -45,7 +46,10 @@ fun ClipsScreen(root: File, onOpen: (File) -> Unit, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("‹ Camera") }
-            Text("Recordings", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text("Recordings", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f))
+            val context = androidx.compose.ui.platform.LocalContext.current
+            TextButton(onClick = { shareLogs(context) }) { Text("Logs") }
         }
         val list = rows
         when {
@@ -64,6 +68,31 @@ fun ClipsScreen(root: File, onOpen: (File) -> Unit, onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Sends the diagnostic logs (newest 7 days) through the share sheet. */
+private fun shareLogs(context: android.content.Context) {
+    try {
+        FieldLog.i("share", "sharing logs")
+        val files = FieldLog.logDir?.listFiles()?.filter { it.name.endsWith(".log") }?.sortedDescending()?.take(7).orEmpty()
+        if (files.isEmpty()) {
+            android.widget.Toast.makeText(context, "No logs yet", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val uris = ArrayList(files.map { androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.share", it) })
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "text/plain"
+            putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, uris)
+            clipData = android.content.ClipData.newRawUri(files[0].name, uris[0]).also { cd ->
+                uris.drop(1).forEach { cd.addItem(android.content.ClipData.Item(it)) }
+            }
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(android.content.Intent.createChooser(send, "Share motcap logs"))
+    } catch (e: Exception) {
+        FieldLog.e("share", "share logs failed", e)
+        android.widget.Toast.makeText(context, "Share failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
     }
 }
 

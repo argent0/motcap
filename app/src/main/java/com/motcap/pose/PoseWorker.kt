@@ -1,5 +1,6 @@
 package com.motcap.pose
 
+import com.motcap.diag.FieldLog
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -40,11 +41,16 @@ class PoseWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val video = File(inputData.getString(KEY_VIDEO) ?: return@withContext Result.failure(err("no video path")))
         val sidecarFile = File(inputData.getString(KEY_SIDECAR) ?: return@withContext Result.failure(err("no sidecar path")))
         val stem = video.nameWithoutExtension
-        if (!video.exists()) return@withContext Result.failure(err("video missing: ${video.name}"))
+        if (!video.exists()) {
+            FieldLog.e("pose", "video missing: ${video.name}")
+            return@withContext Result.failure(err("video missing: ${video.name}"))
+        }
+        FieldLog.i("pose", "start ${video.name} (attempt ${runAttemptCount + 1}); ${FieldLog.status(applicationContext)}")
         try {
             setForeground(foregroundInfo(stem, 0))
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             // Not allowed from the background on some versions; run as normal work instead.
+            FieldLog.w("pose", "no foreground for ${video.name}: ${e.message}")
         }
         try {
             val drill = runCatching { Sidecar.fromJson(sidecarFile.readText()).drill }.getOrNull()
@@ -59,6 +65,10 @@ class PoseWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             val timing = result.timing!!
             // Reps and angles for the results screen.
             val results = ClipStore.compute(Clip(video), result)
+            FieldLog.i("pose", "done ${video.name}: ${result.model} on ${result.delegate}, " +
+                "${timing.framesWithPose}/${timing.framesPosed} frames with pose, %.1f s for %.1f s of video; ".format(
+                    timing.totalS, timing.videoS) + resultSummary(results))
+            FieldLog.captureLogcat("pose job done")
             Result.success(workDataOf(
                 KEY_STEM to stem,
                 KEY_VIDEO to video.absolutePath,
@@ -70,8 +80,21 @@ class PoseWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 KEY_WITH_POSE to timing.framesWithPose,
             ))
         } catch (e: Exception) {
+            FieldLog.e("pose", "failed ${video.name}", e)
+            FieldLog.captureLogcat("pose job failed")
             Result.failure(err("${e.javaClass.simpleName}: ${e.message}", stem))
         }
+    }
+
+    private fun resultSummary(r: com.motcap.analysis.ClipResult): String = buildString {
+        append("results ${r.drill}")
+        if (r.recipe != null) append(": ${r.nWorking} working reps, ${r.nPrep} warm-up")
+        r.walk?.let { w ->
+            append(": ${w.view}, ${w.steps.size} steps, legs in shot ${Math.round(w.legsInShot * 100)}%")
+            if (w.left != null) append(", hip FE")
+        }
+        r.note?.let { append("; note: $it") }
+        r.walk?.note?.let { append("; walk note: $it") }
     }
 
     private fun run(video: File, sampleFps: Double, progress: (Int, Int) -> Unit): PoseFile {

@@ -2,5 +2,6 @@
 <!-- Recorded clips that the results screen can hand to other apps (Share button). -->
 <paths>
     <external-files-path name="movies" path="Movies/" />
+    <external-files-path name="logs" path="logs/" />
     <files-path name="files" path="." />
 </paths>
