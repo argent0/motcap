@@ -122,6 +122,11 @@ The desktop pipeline already has ground truth for this footage, so motcap is che
     2. **Pull-up gate:** a working rep must rise at least 65% of the torso length (median shoulder-to-hip distance, `Body.torsoPx`). The fixed 220 px is now only a fallback for when the hips aren't tracked.
   - Checked on the same real clips: torso lengths match the desktop's estimate exactly (326–333 px, so the gate is 212–217 px). With motcap's changes every clip keeps exactly the desktop's working reps. In long lockout holds, smoothing can mark the top at a different point of the hold (push-up 1000083183, rep 1: about 1 s later).
 
+- **Milestone 3: done (2026-12-21).** After a recording stops, a WorkManager job decodes the clip (MediaCodec, rotation applied), runs MediaPipe Pose Landmarker heavy on the GPU at the drill's rate (15 fps reps, 30 fps tango) and writes `<stem>.pose.json`. On a Galaxy A53 it runs at about 1.5–3.7× the clip length (no target, decision 8). Also added: Bluetooth shutter remotes (volume-up/Enter etc.; tested with an "AB Shutter3"), front/back camera switch (`lens` in the sidecar; front video saved unmirrored).
+
+- **Milestone 4: built (2026-12-21), uncommitted.** The job also writes `<stem>.results.json` (`ClipAnalysis`: reps from the drill's recipe, elbow angle of the better-tracked arm, per-rep up/down time and elbow range). A "Clips" button opens the recording list; each clip opens a results screen: playback (Media3) with the skeleton drawn on it, the elbow-angle chart with rep stripes and a playhead (tap to seek), and rep cards (tap to seek). Tango clips show the skeleton only until milestone 5. Clips analysed before this compute their results when first opened.
+  - Not yet checked against a real push-up or pull-up set recorded on the phone. In a synthetic test, a set that starts and ends on a perfectly flat lockout counts one rep fewer than it has, because the recipe (like the desktop's) needs a top on each side of a rep.
+
 ## Decisions (2026-12-20)
 
 1. Pose model: MediaPipe Pose Landmarker.

@@ -1,6 +1,7 @@
 package com.motcap.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -19,7 +20,7 @@ import com.motcap.pose.PoseWorker
 
 /** One line about the pose job: progress while running, frames and speed when done. */
 @Composable
-fun PoseStatus(modifier: Modifier = Modifier) {
+fun PoseStatus(modifier: Modifier = Modifier, onOpen: (java.io.File) -> Unit = {}) {
     val context = LocalContext.current
     val flow = remember { WorkManager.getInstance(context).getWorkInfosByTagFlow(PoseWorker.TAG) }
     val infos by flow.collectAsState(initial = emptyList())
@@ -36,16 +37,19 @@ fun PoseStatus(modifier: Modifier = Modifier) {
         }
         WorkInfo.State.SUCCEEDED -> {
             val d = info.outputData
-            "Pose $stem: %d/%d frames with a pose, %.2f× real time".format(
+            val reps = if (d.getBoolean(PoseWorker.KEY_HAS_REPS, false)) "${d.getInt(PoseWorker.KEY_WORKING_REPS, 0)} reps, " else ""
+            "Done $stem: $reps%d/%d frames with a pose. Tap to see results ›".format(
                 d.getInt(PoseWorker.KEY_WITH_POSE, 0), d.getInt(PoseWorker.KEY_FRAMES, 0),
-                d.getDouble(PoseWorker.KEY_REALTIME, Double.NaN),
             ) to Color(0xFF7CFC9A)
         }
         WorkInfo.State.FAILED -> "Pose $stem failed: ${info.outputData.getString(PoseWorker.KEY_ERROR)}" to Color(0xFFFF8A80)
         WorkInfo.State.CANCELLED -> "Pose $stem cancelled" to Color.LightGray
     }
+    val video = info.outputData.getString(PoseWorker.KEY_VIDEO)?.let { java.io.File(it) }
+        ?.takeIf { info.state == WorkInfo.State.SUCCEEDED }
     Text(
         text, color = color, fontSize = 12.sp,
-        modifier = modifier.fillMaxWidth().background(Color(0x66000000)).padding(horizontal = 12.dp, vertical = 4.dp),
+        modifier = modifier.fillMaxWidth()
+            .clickable(enabled = video != null) { video?.let(onOpen) }.background(Color(0x66000000)).padding(horizontal = 12.dp, vertical = 4.dp),
     )
 }

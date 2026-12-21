@@ -19,6 +19,8 @@ import com.motcap.analysis.PoseTiming
 import com.motcap.analysis.Recipe
 import com.motcap.capture.Drill
 import com.motcap.capture.Sidecar
+import com.motcap.results.Clip
+import com.motcap.results.ClipStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -55,8 +57,13 @@ class PoseWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             tmp.writeText(result.toJson())
             if (!tmp.renameTo(out)) throw IllegalStateException("could not write ${out.name}")
             val timing = result.timing!!
+            // Reps and angles for the results screen.
+            val results = ClipStore.compute(Clip(video), result)
             Result.success(workDataOf(
                 KEY_STEM to stem,
+                KEY_VIDEO to video.absolutePath,
+                KEY_WORKING_REPS to results.nWorking,
+                KEY_HAS_REPS to (results.recipe != null && results.note == null),
                 KEY_POSE to out.absolutePath,
                 KEY_REALTIME to timing.realtimeFactor,
                 KEY_FRAMES to timing.framesPosed,
@@ -160,6 +167,8 @@ class PoseWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         const val KEY_FRAMES = "frames"
         const val KEY_WITH_POSE = "frames_with_pose"
         const val KEY_ERROR = "error"
+        const val KEY_WORKING_REPS = "working_reps"
+        const val KEY_HAS_REPS = "has_reps"
         const val TAG = "pose"
         private const val TAG_LOG = "PoseWorker"
         private const val CHANNEL = "analysis"

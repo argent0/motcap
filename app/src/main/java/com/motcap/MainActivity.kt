@@ -5,22 +5,48 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import com.motcap.capture.RemoteShutter
 import com.motcap.ui.CameraScreen
+import com.motcap.ui.ClipsScreen
+import com.motcap.ui.ResultScreen
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     private val remote = RemoteShutter()
+
+    /** The remote only acts as a shutter on the camera screen; elsewhere volume keys work normally. */
+    private var onCamera = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // The phone sits on the ground through a whole set; keep the screen on.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val root = getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES) ?: filesDir
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                CameraScreen(remote.presses)
+                // "camera", "clips", or the path of the video whose results are open.
+                var screen by rememberSaveable { mutableStateOf("camera") }
+                onCamera = screen == "camera"
+                BackHandler(enabled = screen != "camera") {
+                    screen = if (screen == "clips") "camera" else "clips"
+                }
+                when (screen) {
+                    "camera" -> CameraScreen(
+                        remotePresses = remote.presses,
+                        onOpenClips = { screen = "clips" },
+                        onOpenResult = { screen = it.absolutePath },
+                    )
+                    "clips" -> ClipsScreen(root, onOpen = { screen = it.absolutePath }, onBack = { screen = "camera" })
+                    else -> ResultScreen(File(screen), onBack = { screen = "clips" })
+                }
             }
         }
     }
@@ -29,7 +55,7 @@ class MainActivity : ComponentActivity() {
         if (event.action == KeyEvent.ACTION_DOWN) {
             Log.i(TAG, "key ${KeyEvent.keyCodeToString(event.keyCode)} from ${event.device?.name}")
         }
-        if (remote.onKey(event.keyCode, event.action, event.repeatCount, event.eventTime)) return true
+        if (onCamera && remote.onKey(event.keyCode, event.action, event.repeatCount, event.eventTime)) return true
         return super.dispatchKeyEvent(event)
     }
 

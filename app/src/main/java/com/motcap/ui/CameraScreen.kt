@@ -76,7 +76,11 @@ private fun defaultView(drill: Drill) = when (drill) {
 }
 
 @Composable
-fun CameraScreen(remotePresses: Flow<Unit> = emptyFlow()) {
+fun CameraScreen(
+    remotePresses: Flow<Unit> = emptyFlow(),
+    onOpenClips: () -> Unit = {},
+    onOpenResult: (java.io.File) -> Unit = {},
+) {
     val context = LocalContext.current
     fun granted(p: String) = ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
 
@@ -113,11 +117,16 @@ fun CameraScreen(remotePresses: Flow<Unit> = emptyFlow()) {
         return
     }
 
-    CameraContent(withAudio = audioOk, remotePresses = remotePresses)
+    CameraContent(withAudio = audioOk, remotePresses = remotePresses, onOpenClips = onOpenClips, onOpenResult = onOpenResult)
 }
 
 @Composable
-private fun CameraContent(withAudio: Boolean, remotePresses: Flow<Unit>) {
+private fun CameraContent(
+    withAudio: Boolean,
+    remotePresses: Flow<Unit>,
+    onOpenClips: () -> Unit,
+    onOpenResult: (java.io.File) -> Unit,
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val gravity = remember { GravitySampler(context.applicationContext) }
@@ -181,7 +190,8 @@ private fun CameraContent(withAudio: Boolean, remotePresses: Flow<Unit>) {
             GridOverlay(grid, orientation, Modifier.fillMaxSize())
             Column(Modifier.align(Alignment.TopCenter)) {
                 StatusBar(orientation, recording, elapsed, Modifier)
-                PoseStatus()
+                // Tap the analysis line to open that clip's results.
+                PoseStatus(onOpen = { onOpenResult(it) })
             }
             message?.let {
                 Text(
@@ -220,6 +230,7 @@ private fun CameraContent(withAudio: Boolean, remotePresses: Flow<Unit>) {
             onMode = { mode = it },
             lens = lens,
             onLens = { lens = it },
+            onClips = onOpenClips,
             recording = recording,
             onShutter = shutter,
         )
@@ -267,6 +278,7 @@ private fun Controls(
     onDrill: (Drill) -> Unit, onView: (CameraView) -> Unit, onGrid: (GridMode) -> Unit, onMode: (Mode) -> Unit,
     onShutter: () -> Unit,
     lens: Lens, onLens: (Lens) -> Unit,
+    onClips: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
         ChipRow("Drill", Drill.entries, drill, { it.label }, onDrill, enabled = !locked)
@@ -281,6 +293,7 @@ private fun Controls(
             ModeLabel("Video", mode == Mode.VIDEO, enabled = !locked) { onMode(Mode.VIDEO) }
             Shutter(mode, recording, onShutter)
             ModeLabel("Photo", mode == Mode.PHOTO, enabled = !locked) { onMode(Mode.PHOTO) }
+            ModeLabel("Clips", false, enabled = !locked) { onClips() }
         }
     }
 }

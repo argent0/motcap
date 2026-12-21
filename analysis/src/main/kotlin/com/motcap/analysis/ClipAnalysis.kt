@@ -1,0 +1,121 @@
+package com.motcap.analysis
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/**
+ * What the results screen shows for one clip, written as `<stem>.results.json` beside it.
+ * Reps come from the drill's recipe (pull-up, push-up); every clip gets elbow angles.
+ */
+@Serializable
+data class ClipResult(
+    val schema: String = SCHEMA,
+    /** Drill id from the sidecar: `pull_up`, `push_up`, `tango_walk`. */
+    val drill: String,
+    /** Recipe used for reps; null when the drill has none yet (tango: milestone 5). */
+    val recipe: String? = null,
+    /** e.g. `left_shoulder:y_up` or `angle:elbow:right`. */
+    @SerialName("primary_label") val primaryLabel: String? = null,
+    @SerialName("torso_px") val torsoPx: Double? = null,
+    @SerialName("n_working") val nWorking: Int = 0,
+    @SerialName("n_prep") val nPrep: Int = 0,
+    @SerialName("n_ignored") val nIgnored: Int = 0,
+    @SerialName("set_t0") val setT0: Double? = null,
+    @SerialName("set_t1") val setT1: Double? = null,
+    val reps: List<RepCard> = emptyList(),
+    /** Elbow angle of the arm tracked best (the arm reps are measured on for push-ups). */
+    val elbow: AngleSeries? = null,
+    /** Why something is missing (no recipe, too little pose, an analysis error). */
+    val note: String? = null,
+) {
+    fun toJson(): String = json.encodeToString(serializer(), this)
+
+    companion object {
+        const val SCHEMA = "motcap.results.v1"
+        private val json = Json { encodeDefaults = true; explicitNulls = false; ignoreUnknownKeys = true }
+        fun fromJson(text: String): ClipResult = json.decodeFromString(serializer(), text)
+    }
+}
+
+@Serializable
+data class RepCard(
+    val rep: Int,
+    /** `working`, `prep` or `ignored`. */
+    val role: String,
+    val t0: Double,
+    @SerialName("t_peak") val tPeak: Double,
+    val t1: Double,
+    /** Up / push phase length. */
+    @SerialName("concentric_s") val concentricS: Double,
+    @SerialName("eccentric_s") val eccentricS: Double,
+    /** Range on the primary signal during the concentric (px for pull-ups, degrees for push-ups). */
+    @SerialName("delta_primary") val deltaPrimary: Double,
+    /** Elbow angle range over the rep. */
+    @SerialName("elbow_min_deg") val elbowMinDeg: Double? = null,
+    @SerialName("elbow_max_deg") val elbowMaxDeg: Double? = null,
+)
+
+@Serializable
+data class AngleSeries(
+    val joint: String,
+    val side: String,
+    val t: List<Double>,
+    /** Degrees, null where the arm was not tracked. */
+    val deg: List<Double?>,
+)
+
+object ClipAnalysis {
+    /** Recipe per drill; drills not listed get pose and elbow angles only. */
+    val RECIPE_FOR_DRILL = mapOf("pull_up" to "pull_up", "push_up" to "push_up")
+
+    const val NO_RECIPE_NOTE = "Skeleton only for now: walk metrics (hip flexion/extension, jerk, paths) come in milestone 5"
+
+    fun analyze(pose: PoseFile, drill: String): ClipResult {
+        val tracks = pose.toTracks()
+        val withPose = pose.frames.count { it.xy != null }
+        if (withPose < 5) return ClipResult(drill = drill, note = "Pose found in only $withPose frames")
+        val elbowSig = runCatching { Signals.jointChainAngle(tracks, "elbow", "most_confident", 1.5) }.getOrNull()
+        val elbow = elbowSig?.let { s ->
+            AngleSeries(s.joint, s.side, tracks.t.map { r(it, 3) }, s.degrees.map { if (it.isFinite()) r(it, 1) else null })
+        }
+        val recipeId = RECIPE_FOR_DRILL[drill]
+            ?: return ClipResult(drill = drill, elbow = elbow, note = NO_RECIPE_NOTE)
+        val rep = try {
+            RecipeRunner.run(Recipe.builtin(recipeId), tracks)
+        } catch (e: Exception) {
+            return ClipResult(drill = drill, recipe = recipeId, elbow = elbow, note = "Rep analysis failed: ${e.message}")
+        }
+        val tr = rep.periods.trim
+        val cards = rep.periods.reps.map { p ->
+            val (lo, hi) = elbowSig?.let { rangeOf(it.degrees, p.i0, p.i1) } ?: (null to null)
+            RepCard(
+                rep = p.rep,
+                role = p.role.name.lowercase(),
+                t0 = r(p.t0, 3), tPeak = r(p.tPeak, 3), t1 = r(p.t1, 3),
+                concentricS = r(p.concentric.t1 - p.concentric.t0, 2),
+                eccentricS = r(p.eccentric.t1 - p.eccentric.t0, 2),
+                deltaPrimary = r(p.concentric.deltaPrimary, 1),
+                elbowMinDeg = lo?.let { r(it, 1) }, elbowMaxDeg = hi?.let { r(it, 1) },
+            )
+        }
+        return ClipResult(
+            drill = drill, recipe = recipeId, primaryLabel = rep.label,
+            torsoPx = rep.torsoPx?.let { r(it, 1) },
+            nWorking = tr.nWorking, nPrep = tr.nPrep, nIgnored = tr.nIgnored,
+            setT0 = tr.setT0?.let { r(it, 3) }, setT1 = tr.setT1?.let { r(it, 3) },
+            reps = cards, elbow = elbow,
+        )
+    }
+
+    private fun rangeOf(x: DoubleArray, i0: Int, i1: Int): Pair<Double?, Double?> {
+        var lo = Double.POSITIVE_INFINITY; var hi = Double.NEGATIVE_INFINITY
+        for (i in maxOf(0, i0)..minOf(x.size - 1, i1)) if (x[i].isFinite()) { lo = minOf(lo, x[i]); hi = maxOf(hi, x[i]) }
+        return if (lo.isFinite()) lo to hi else null to null
+    }
+
+    private fun r(v: Double, n: Int): Double {
+        val f = Math.pow(10.0, n.toDouble())
+        return Math.round(v * f) / f
+    }
+}
