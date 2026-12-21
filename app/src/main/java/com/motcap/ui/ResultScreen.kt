@@ -111,6 +111,48 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
     }
     val seek: (Double) -> Unit = { t -> player.seekTo((t * 1000).toLong().coerceAtLeast(0)) }
 
+    // Share: video only, or re-encoded with the skeleton burned in.
+    var askShare by remember { mutableStateOf(false) }
+    var export by remember { mutableStateOf<com.motcap.results.OverlayExport?>(null) }
+    var exportPct by remember { mutableStateOf(0) }
+    DisposableEffect(video) { onDispose { export?.cancel() } }
+    if (askShare) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { askShare = false },
+            title = { Text("Share clip") },
+            text = {
+                Text(if (pose != null) "Send the video as recorded, or with the skeleton drawn in? " +
+                    "The skeleton version is rendered on the phone first (about as long as the clip)."
+                else "No pose for this clip yet, so only the video as recorded can be sent.")
+            },
+            confirmButton = {
+                if (pose != null) TextButton(onClick = {
+                    askShare = false
+                    exportPct = 0
+                    val ex = com.motcap.results.OverlayExport(context, video, pose!!)
+                    export = ex
+                    ex.start(onProgress = { exportPct = it }) { file, err ->
+                        export = null
+                        if (file != null) shareFile(context, file, "Share clip with skeleton")
+                        else android.widget.Toast.makeText(context, "Skeleton video failed: $err", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("With skeleton") }
+            },
+            dismissButton = {
+                TextButton(onClick = { askShare = false; shareFile(context, video, "Share clip") }) { Text("Video only") }
+            },
+        )
+    }
+    if (export != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Drawing the skeleton…") },
+            text = { Text("$exportPct%") },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { export?.cancel(); export = null }) { Text("Cancel") } },
+        )
+    }
+
     Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("‹ Recordings") }
@@ -118,7 +160,7 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
                 listOfNotNull(clip.sidecar?.drill?.label, clip.stem).joinToString(" · "),
                 color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = { shareClip(context, video) }) { Text("Share") }
+            TextButton(onClick = { askShare = true }) { Text("Share") }
         }
 
         // Video keeps its upright aspect so pose pixels map straight onto it.
@@ -276,7 +318,7 @@ private fun RepList(reps: List<RepCard>, tNow: Double, seek: (Double) -> Unit) {
 }
 
 /** Opens Android's share sheet (WhatsApp, Gmail, Drive…) with the clip's video. */
-private fun shareClip(context: android.content.Context, video: File) {
+private fun shareFile(context: android.content.Context, video: File, title: String) {
     try {
         val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.share", video)
         val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
@@ -285,7 +327,7 @@ private fun shareClip(context: android.content.Context, video: File) {
             clipData = android.content.ClipData.newRawUri(video.name, uri)
             addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(android.content.Intent.createChooser(send, "Share clip"))
+        context.startActivity(android.content.Intent.createChooser(send, title))
         FieldLog.i("share", "share sheet opened for ${video.name} (%.1f MB)".format(video.length() / 1e6))
     } catch (e: Exception) {
         FieldLog.e("share", "share ${video.name} failed", e)

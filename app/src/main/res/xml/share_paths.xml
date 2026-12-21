@@ -3,5 +3,7 @@
 <paths>
     <external-files-path name="movies" path="Movies/" />
     <external-files-path name="logs" path="logs/" />
+    <external-cache-path name="exports" path="exports/" />
+    <cache-path name="exports_internal" path="exports/" />
     <files-path name="files" path="." />
 </paths>
