@@ -69,6 +69,9 @@ data class FormMetrics(
     val series: FormSeries,
     /** Why something could not be measured (camera view, joints out of shot). */
     val notes: List<String> = emptyList(),
+    /** Form recipe that judged the clip and its revision; null for the coded drills. */
+    val recipe: String? = null,
+    @SerialName("recipe_rev") val recipeRev: Int? = null,
 )
 
 /** Shared geometry for the form drills. */

@@ -1,31 +1,16 @@
 package com.motcap.analysis
 
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.zip.GZIPInputStream
 
 /**
  * Pike push-ups and ring leg raises on the 2026-12-21 field-trip clips (pose rounded to
  * 0.1 px; gravity from each sidecar). Rep times were checked against the video frames.
  */
 class FormDrillsTest {
-    private class Clip(val pose: PoseFile, val down: DoubleArray?)
-
-    private fun clip(stem: String): Clip {
-        val text = GZIPInputStream(javaClass.getResourceAsStream("/form/$stem.json.gz")!!).readBytes().decodeToString()
-        val o = Json.parseToJsonElement(text).jsonObject
-        val pose = PoseFile.fromJson(o["pose"].toString())
-        val d = o["gravity_summary"]?.let { runCatching { it.jsonObject["image_down"]!!.jsonArray }.getOrNull() }
-            ?.map { it.jsonPrimitive.doubleOrNull ?: 0.0 }
-        return Clip(pose, d?.let { doubleArrayOf(it[0], it[1], 0.0) })
-    }
+    private fun clip(stem: String) = FormFixtures.clip(stem)
 
     private fun FormRep.v(id: String) = checks.first { it.id == id }
     private fun near(want: Double, got: Double, tol: Double, what: String) =

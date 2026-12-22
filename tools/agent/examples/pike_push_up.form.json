@@ -1,0 +1,40 @@
+{
+  "schema": "motcap.form_recipe.v1",
+  "id": "pike_push_up",
+  "name": "Pike push-up",
+  "rev": 1,
+  "view": "side",
+  "sample_fps": 15.0,
+  "side": "near",
+  "key_joints": ["elbow", "hip", "shoulder", "wrist", "knee"],
+  "measures": {
+    "elbow": {"kind": "angle", "points": ["shoulder", "elbow", "wrist"], "lpf_hz": 3.0},
+    "hip": {"kind": "angle", "points": ["shoulder", "hip", "knee"]},
+    "torso": {"kind": "vs_vertical", "points": ["hip", "shoulder"], "ref": "down"},
+    "forearm": {"kind": "vs_vertical", "points": ["wrist", "elbow"], "ref": "up"},
+    "knee": {"kind": "angle", "points": ["hip", "knee", "ankle"], "in_frame": true},
+    "hips_up": {"kind": "along_gravity", "points": ["mid_hip", "mid_shoulder"]}
+  },
+  "active": [{"measure": "hips_up", "min": 0.3}],
+  "reps": {
+    "measure": "elbow", "key": "min", "min_range": 35, "key_beyond": 135,
+    "lpf_hz": 1.5, "bound_ref": "local", "bound_margin": 10,
+    "tempo_labels": ["Lowering", "Pressing"]
+  },
+  "checks": [
+    {"id": "depth", "label": "Elbow at the bottom", "measure": "elbow", "at": "rep", "stat": "min", "max": 90,
+     "cue": "Go deeper: lower until the elbows pass 90° and the head nears the floor"},
+    {"id": "lockout", "label": "Elbow at the top", "measure": "elbow", "at": "after_key", "stat": "max", "min": 165,
+     "cue": "Lock the elbows out fully at the top"},
+    {"id": "hip_angle", "label": "Hip (pike) angle", "measure": "hip", "at": "key", "max": 100,
+     "cue": "Keep the hips high and stacked: close the pike angle at the bottom"},
+    {"id": "torso", "label": "Torso from vertical", "measure": "torso", "at": "key", "max": 30,
+     "cue": "Get the torso closer to vertical (walk the feet in or raise them)"},
+    {"id": "forearm", "label": "Forearm from vertical", "measure": "forearm", "at": "key", "max": 15,
+     "cue": "Keep the elbows over the wrists: forearms vertical at the bottom"},
+    {"id": "knees", "label": "Knee angle", "measure": "knee", "at": "key", "min": 160,
+     "cue": "Keep the knees straight"}
+  ],
+  "chart_ref": 90,
+  "notes": ["Film side-on with the hands, head and hips in shot"]
+}

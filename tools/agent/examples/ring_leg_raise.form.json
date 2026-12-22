@@ -1,0 +1,37 @@
+{
+  "schema": "motcap.form_recipe.v1",
+  "id": "ring_leg_raise",
+  "name": "Ring leg raises",
+  "rev": 1,
+  "view": "toward",
+  "sample_fps": 15.0,
+  "side": "both",
+  "key_joints": ["hip", "knee", "elbow", "shoulder"],
+  "measures": {
+    "thigh": {"kind": "elevation", "points": ["hip", "knee"], "combine": "max", "min_visibility": 0.5},
+    "knee": {"kind": "angle", "points": ["hip", "knee", "ankle"], "combine": "min", "min_visibility": 0.5, "in_frame": true},
+    "elbow": {"kind": "angle", "points": ["shoulder", "elbow", "wrist"], "combine": "min", "lpf_hz": 3.0},
+    "support": {"kind": "along_gravity", "points": ["mid_shoulder", "mid_wrist"], "lpf_hz": 3.0},
+    "sway": {"kind": "across_gravity", "points": ["mid_shoulder", "mid_hip"], "lpf_hz": 3.0}
+  },
+  "reps": {
+    "measure": "thigh", "key": "max", "min_range": 25, "beyond_rest": 25,
+    "lpf_hz": 2.0, "bound_ref": "rest", "bound_margin": 10,
+    "tempo_labels": ["Raising", "Lowering"]
+  },
+  "checks": [
+    {"id": "height", "label": "Thigh height", "measure": "thigh", "at": "rep", "stat": "max", "min": 80,
+     "cue": "Lift the legs higher: thighs to horizontal (an L)"},
+    {"id": "knees", "label": "Knees at the top", "measure": "knee", "at": "top_zone", "min": 160,
+     "cue": "Keep the knees straight as the legs rise"},
+    {"id": "elbows", "label": "Elbows (least)", "measure": "elbow", "at": "rep", "stat": "min", "min": 160,
+     "cue": "Lock the elbows: stay in straight-arm support"},
+    {"id": "shrug", "label": "Shoulder sink", "measure": "support", "at": "rep", "stat": "drop", "max": 0.12,
+     "cue": "Push the rings down: don't let the shoulders sink toward the hands"},
+    {"id": "swing", "label": "Hip swing", "measure": "sway", "at": "rep", "stat": "range", "max": 0.15,
+     "cue": "Keep the body still: no swinging to lift the legs"},
+    {"id": "hold_s", "label": "Time near the top", "measure": "thigh", "at": "top_zone", "stat": "duration", "places": 1}
+  ],
+  "chart_ref": 80,
+  "notes": ["Thigh height is read from the knee's height below the hip; with the camera well below hip level it reads low"]
+}
