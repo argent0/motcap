@@ -1,6 +1,7 @@
 package com.motcap.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -51,9 +52,19 @@ fun ClipsScreen(root: File, onOpen: (File) -> Unit, onBack: () -> Unit) {
             Text("Recordings", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f))
             val context = androidx.compose.ui.platform.LocalContext.current
-            if (com.motcap.upload.SendFeature.AVAILABLE) TextButton(onClick = { sendDay = true }) { Text("Send") }
-            if (com.motcap.upload.SendFeature.AVAILABLE) TextButton(onClick = { receiver = true }) { Text("Receiver") }
-            TextButton(onClick = { shareLogs(context) }) { Text("Logs") }
+            var menu by remember { mutableStateOf(false) }
+            androidx.compose.foundation.layout.Box {
+                androidx.compose.material3.IconButton(onClick = { menu = true }) {
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.MoreVert, "More", tint = Color.White)
+                }
+                androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    if (com.motcap.upload.SendFeature.AVAILABLE) {
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Send today's clips…") }, onClick = { menu = false; sendDay = true })
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Receiver…") }, onClick = { menu = false; receiver = true })
+                    }
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("Share logs") }, onClick = { menu = false; shareLogs(context) })
+                }
+            }
         }
         if (receiver) com.motcap.upload.SendFeature.SettingsDialog { receiver = false }
         if (sendDay) {
@@ -121,7 +132,8 @@ private fun row(clip: Clip): ClipRow {
     val res: ClipResult? = if (clip.resultsFile.exists()) runCatching { ClipResult.fromJson(clip.resultsFile.readText()) }.getOrNull() else null
     val (status, color) = when {
         sc?.drill == com.motcap.capture.Drill.NEW_EXERCISE ->
-            (if (com.motcap.upload.SendFeature.isSent(clip)) "Sent for a first look" else "New · to send") to Color(0xFF90CAF9)
+            (if (com.motcap.upload.SendFeature.isSent(clip)) "Sent for a first look" else "New · not sent") to Color(0xFF90CAF9)
+        sc?.drill == com.motcap.capture.Drill.NONE -> "Video only" to Color.Gray
         res?.ring != null && res.note == null -> "${res.ring!!.nCircles} circles" to Color(0xFF7CFC9A)
         res?.form != null && res.note == null ->
             (if (res.form!!.cues.isEmpty()) "${res.nWorking} reps · form ok" else "${res.nWorking} reps · ${res.form!!.cues.size} to fix") to

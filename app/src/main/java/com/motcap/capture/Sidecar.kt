@@ -30,6 +30,8 @@ data class Sidecar(
     /** Form recipe id and revision when [drill] is `recipe`. */
     val recipe: String? = null,
     @SerialName("recipe_rev") val recipeRev: Int? = null,
+    /** The drill picked when recording, kept when the exercise is changed afterwards. */
+    @SerialName("drill_recorded") val drillRecorded: Drill? = null,
 ) {
     fun toJson(): String = json.encodeToString(serializer(), this)
 

@@ -17,16 +17,6 @@ object SendFeature {
     /** Receiver address, pairing check, mobile data for New clips, recipe updates. */
     @Composable fun SettingsDialog(onClose: () -> Unit) = ReceiverDialog(onClose)
 
-    /** A receiver address is set, so New exercise clips can go out on their own. */
+    /** A receiver address is set. Clips are only ever sent when Send is tapped, never on their own. */
     fun isConfigured(context: Context): Boolean = ClipUpload.baseUrl(ClipUpload.server(context)) != null
-
-    /** Queue a New exercise clip for the receiver's inbox (after its pose job). */
-    fun autoSend(context: Context, clip: Clip) {
-        val server = ClipUpload.server(context)
-        if (ClipUpload.baseUrl(server) == null) {
-            FieldLog.w("upload", "new exercise ${clip.video.name} not sent: no receiver address set")
-            return
-        }
-        ClipUpload.enqueue(context, clip, server)
-    }
 }

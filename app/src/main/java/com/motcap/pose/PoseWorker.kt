@@ -70,8 +70,6 @@ class PoseWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 "${timing.framesWithPose}/${timing.framesPosed} frames with pose, %.1f s for %.1f s of video; ".format(
                     timing.totalS, timing.videoS) + resultSummary(results))
             FieldLog.captureLogcat("pose job done")
-            // New exercise: off to the receiver's inbox, skeleton included.
-            if (drill == Drill.NEW_EXERCISE) com.motcap.upload.SendFeature.autoSend(applicationContext, Clip(video))
             Result.success(workDataOf(
                 KEY_STEM to stem,
                 KEY_VIDEO to video.absolutePath,
@@ -85,9 +83,6 @@ class PoseWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         } catch (e: Exception) {
             FieldLog.e("pose", "failed ${video.name}", e)
             FieldLog.captureLogcat("pose job failed")
-            // A New exercise clip still goes for a first look without the skeleton.
-            if (runCatching { Sidecar.fromJson(sidecarFile.readText()).drill }.getOrNull() == Drill.NEW_EXERCISE)
-                com.motcap.upload.SendFeature.autoSend(applicationContext, Clip(video))
             Result.failure(err("${e.javaClass.simpleName}: ${e.message}", stem))
         }
     }
@@ -218,6 +213,7 @@ class PoseWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             Drill.RECIPE -> recipeId?.let { com.motcap.results.RecipeStore.load(it)?.sampleFps } ?: FORM_SAMPLE_FPS
             // The first look on the desktop wants the finest motion: as tango.
             Drill.NEW_EXERCISE -> TANGO_SAMPLE_FPS
+            Drill.NONE -> FORM_SAMPLE_FPS
             Drill.TANGO_WALK, null -> TANGO_SAMPLE_FPS
         }
 

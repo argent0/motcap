@@ -111,4 +111,13 @@ class FormEngineTest {
         assertTrue(fresh.note!!.startsWith("New exercise"))
         assertEquals(null, fresh.form)
     }
+
+    @Test fun captureOnlyClipsGetNoAnalysis() {
+        val c = FormFixtures.clip("20261221_183643")
+        val res = ClipAnalysis.analyze(c.pose, ClipAnalysis.NO_ANALYSIS, "side", c.down)
+        assertEquals("Captured without analysis", res.note)
+        assertEquals(0, res.nWorking)
+        assertEquals(null, res.form)
+        assertEquals(null, res.ring)
+    }
 }

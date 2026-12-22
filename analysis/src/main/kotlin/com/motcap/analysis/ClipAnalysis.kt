@@ -88,6 +88,9 @@ object ClipAnalysis {
     /** Not analysed on the phone: sent to the receiver's inbox for a first look. */
     const val NEW_EXERCISE = "new_exercise"
 
+    /** Capture-only clips: recorded without analysis. */
+    const val NO_ANALYSIS = "none"
+
     /**
      * @param view the sidecar's camera view (`side`, `toward`, `back`); used by tango walks.
      * @param cameraDown gravity-down in camera axes from the sidecar ([TangoWalk.cameraDownFromGravity]).
@@ -111,8 +114,9 @@ object ClipAnalysis {
                 ClipResult(drill = drill, elbow = elbow, note = "Walk analysis failed: ${e.message}")
             }
         }
+        if (drill == NO_ANALYSIS) return ClipResult(drill = drill, elbow = elbow, note = "Captured without analysis")
         if (drill == NEW_EXERCISE) {
-            return ClipResult(drill = drill, elbow = elbow, note = "New exercise: sent to the receiver for a first look; no form check yet")
+            return ClipResult(drill = drill, elbow = elbow, note = "New exercise: no form check yet. Send it for a first look when you're ready")
         }
         if (drill == RECIPE_DRILL) {
             if (formRecipe == null) return ClipResult(drill = drill, recipe = recipeId, elbow = elbow,

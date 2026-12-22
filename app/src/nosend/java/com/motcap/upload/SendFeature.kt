@@ -13,7 +13,4 @@ object SendFeature {
     @Composable fun ManyDialog(day: String, clips: List<Clip>, onClose: () -> Unit) {}
     @Composable fun SettingsDialog(onClose: () -> Unit) {}
     fun isConfigured(context: Context): Boolean = false
-    fun autoSend(context: Context, clip: Clip) {
-        FieldLog.i("upload", "new exercise ${clip.video.name} kept on the phone: this build has no Send")
-    }
 }

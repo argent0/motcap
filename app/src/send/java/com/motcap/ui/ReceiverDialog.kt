@@ -85,7 +85,7 @@ fun ReceiverDialog(onClose: () -> Unit) {
                 Text("This phone's key ends …${key.takeLast(8)}; pair it with --pair NAME on the receiver, then Check.",
                     color = Color.Gray, fontSize = 12.sp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Send New exercise clips over mobile data", modifier = Modifier.weight(1f))
+                    Text("New exercise clips you send may use mobile data", modifier = Modifier.weight(1f))
                     Switch(checked = mobile, onCheckedChange = { mobile = it; ClipUpload.setNewOnMobile(context, it) })
                 }
                 Text("${RecipeStore.all().size} form recipes on this phone", color = Color.Gray, fontSize = 12.sp)

@@ -3,6 +3,9 @@ package com.motcap.ui
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -49,6 +52,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.motcap.analysis.ClipResult
+import com.motcap.capture.Drill
 import com.motcap.analysis.FormCheck
 import com.motcap.analysis.FormMetrics
 import com.motcap.analysis.PoseFile
@@ -77,11 +81,21 @@ private val HEAD = Color(0xFFB39DDB)
 @Composable
 fun ResultScreen(video: File, onBack: () -> Unit) {
     val context = LocalContext.current
-    val clip = remember(video) { Clip(video) }
+    // Bumped after "Analyze as…" rewrites the sidecar, to read the clip again.
+    var reload by remember { mutableStateOf(0) }
+    val clip = remember(video, reload) { Clip(video) }
     var pose by remember { mutableStateOf<PoseFile?>(null) }
     var result by remember { mutableStateOf<ClipResult?>(null) }
     var loaded by remember { mutableStateOf(false) }
-    LaunchedEffect(video) {
+    // A changed exercise whose pose job is still to run.
+    var analysing by remember { mutableStateOf(false) }
+    // Re-read the clip when its new pose job finishes.
+    LaunchedEffect(analysing) {
+        if (!analysing) return@LaunchedEffect
+        androidx.work.WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow("pose-${clip.stem}")
+            .collect { infos -> if (infos.isNotEmpty() && infos.all { it.state.isFinished }) { analysing = false; reload++ } }
+    }
+    LaunchedEffect(video, reload) {
         withContext(Dispatchers.IO) {
             val p = ClipStore.loadPose(clip)
             pose = p
@@ -117,7 +131,38 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
     // Share: video only, or re-encoded with the skeleton burned in.
     var askShare by remember { mutableStateOf(false) }
     var askSend by remember { mutableStateOf(false) }
-    if (askSend) com.motcap.upload.SendFeature.Dialog(clip) { askSend = false }
+    if (askSend) com.motcap.upload.SendFeature.Dialog(clip) { askSend = false; reload++ }
+    var menu by remember { mutableStateOf(false) }
+
+    // Analyze as…: pick (or change) the exercise, then analyse with the pose already there or a new pose job.
+    var askAnalyze by remember { mutableStateOf(false) }
+    if (askAnalyze) {
+        val recipes = remember { com.motcap.results.RecipeStore.all() }
+        val sc = clip.sidecar
+        var pick by remember {
+            mutableStateOf(sc?.drill?.takeIf { it != Drill.NONE }?.let { ExerciseChoice.of(it, sc.recipe, recipes) }
+                ?: ExerciseChoice(Drill.PIKE_PUSH_UP))
+        }
+        var view by remember { mutableStateOf(sc?.cameraView ?: pick.suggestedView) }
+        ExerciseSheet(
+            choices = ExerciseChoice.all(recipes), selected = pick, view = view,
+            onPick = { pick = it; view = it.suggestedView }, onView = { view = it },
+            onDismiss = { askAnalyze = false },
+            header = "Analyze as", confirmLabel = "Analyze",
+            onConfirm = {
+                askAnalyze = false
+                runCatching { ClipStore.changeExercise(clip, pick.drill, view, pick.recipe) }
+                    .onSuccess { havePose ->
+                        if (!havePose) {
+                            com.motcap.pose.PoseScheduler.enqueue(context.applicationContext, clip.video, clip.sidecarFile)
+                            analysing = true
+                        }
+                        reload++
+                    }
+                    .onFailure { android.widget.Toast.makeText(context, "Could not change it: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+            },
+        )
+    }
     var export by remember { mutableStateOf<com.motcap.results.OverlayExport?>(null) }
     var exportPct by remember { mutableStateOf(0) }
     DisposableEffect(video) { onDispose { export?.cancel() } }
@@ -159,14 +204,34 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("‹ Recordings") }
-            Text(
-                listOfNotNull(ClipStore.drillLabel(clip.sidecar), clip.stem).joinToString(" · "),
-                color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f),
-            )
-            if (com.motcap.upload.SendFeature.AVAILABLE) TextButton(onClick = { askSend = true }) { Text("Send") }
-            TextButton(onClick = { askShare = true }) { Text("Share") }
+        val sc = clip.sidecar
+        val captureOnly = sc?.drill == Drill.NONE
+        val isNew = sc?.drill == Drill.NEW_EXERCISE
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.IconButton(onClick = onBack) {
+                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack, "Recordings", tint = Color.White)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(if (captureOnly) "Video" else ClipStore.drillLabel(sc) ?: "Clip", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(clipTime(clip.stem) + (sc?.cameraView?.let { " · ${it.label.lowercase()}" } ?: ""), color = Color.Gray, fontSize = 12.sp)
+            }
+            androidx.compose.material3.IconButton(onClick = { askShare = true }) {
+                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.Share, "Share", tint = Color.White)
+            }
+            Box {
+                androidx.compose.material3.IconButton(onClick = { menu = true }) {
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.MoreVert, "More", tint = Color.White)
+                }
+                androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(if (captureOnly) "Analyze…" else "Analyze as…") },
+                        onClick = { menu = false; askAnalyze = true },
+                    )
+                    if (com.motcap.upload.SendFeature.AVAILABLE) androidx.compose.material3.DropdownMenuItem(
+                        text = { Text("Send to receiver…") }, onClick = { menu = false; askSend = true },
+                    )
+                }
+            }
         }
 
         // Video keeps its upright aspect so pose pixels map straight onto it.
@@ -193,8 +258,34 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
 
         val res = result
         Column(Modifier.fillMaxWidth().weight(0.8f).padding(horizontal = 12.dp)) {
+            // New exercise: nothing leaves the phone until Send is tapped here.
+            if (isNew && com.motcap.upload.SendFeature.AVAILABLE && loaded) {
+                val sent = com.motcap.upload.SendFeature.isSent(clip)
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (sent) "Sent for a first look." else if (p == null) "Not sent. Send it now, or wait for the skeleton to send that too."
+                        else "Not sent yet. Nothing goes out until you tap Send.",
+                        color = Color.LightGray, fontSize = 13.sp, modifier = Modifier.weight(1f),
+                    )
+                    if (sent) androidx.compose.material3.OutlinedButton(onClick = { askSend = true }) { Text("Send again") }
+                    else androidx.compose.material3.Button(
+                        onClick = { askSend = true },
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD54F), contentColor = Color.Black),
+                    ) { Text("Send") }
+                }
+            }
             when {
                 !loaded -> Text("Loading…", color = Color.LightGray)
+                captureOnly && p == null && !analysing -> {
+                    Text("Captured without analysis.", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 10.dp))
+                    Text("Pick an exercise to analyse it now; the skeleton is computed on the phone.", color = Color.Gray, fontSize = 13.sp)
+                    androidx.compose.material3.Button(
+                        onClick = { askAnalyze = true }, modifier = Modifier.padding(top = 10.dp),
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD54F), contentColor = Color.Black),
+                    ) { Text("Analyze…") }
+                }
+                p == null && analysing -> PoseStatus(onOpen = { reload++ })
                 p == null -> Text("Not analysed yet. The analysis runs after recording; check back in a minute.", color = Color.LightGray)
                 res == null -> Text("Pose found, but the results could not be computed.", color = Color(0xFFFF8A80))
                 res.walk != null -> WalkResults(res.walk!!, tNow, seek)
@@ -210,6 +301,12 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
         }
     }
 }
+
+/** 20261221_100837 → "21 Dec 2026, 10:08:37". */
+private fun clipTime(stem: String): String = runCatching {
+    java.time.LocalDateTime.parse(stem.take(15), java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
+        .format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm:ss", java.util.Locale.ENGLISH))
+}.getOrDefault(stem)
 
 @Composable
 private fun SkeletonOverlay(

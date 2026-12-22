@@ -43,6 +43,7 @@ object ClipStore {
         Drill.RING_LEG_RAISE -> RingLegRaise.ID
         Drill.NEW_EXERCISE -> ClipAnalysis.NEW_EXERCISE
         Drill.RECIPE -> ClipAnalysis.RECIPE_DRILL
+        Drill.NONE -> ClipAnalysis.NO_ANALYSIS
         Drill.TANGO_WALK, null -> "tango_walk"
     }
 
@@ -65,6 +66,27 @@ object ClipStore {
         val g = Gravity.mean(samples.map { GravityReading(it.x, it.y, it.z) })
         if (g.norm < 1e-3) return null
         return TangoWalk.cameraDownFromGravity(g.x.toDouble(), g.y.toDouble(), g.z.toDouble(), sidecar.lens == Lens.FRONT)
+    }
+
+    /**
+     * Change what a clip is analysed as (a wrong label, or a capture-only clip analysed later):
+     * rewrites its sidecar, keeping the drill it was recorded as in `drill_recorded`, and drops
+     * the old results. Returns true when the pose is already there (results can be recomputed
+     * now), false when the pose job still has to run.
+     */
+    fun changeExercise(clip: Clip, drill: Drill, view: CameraView, recipe: com.motcap.analysis.FormRecipe?): Boolean {
+        val sc = clip.sidecar ?: error("no sidecar for ${clip.stem}")
+        val changed = sc.copy(
+            drill = drill, cameraView = view,
+            recipe = recipe?.id, recipeRev = recipe?.rev,
+            drillRecorded = sc.drillRecorded ?: sc.drill,
+        )
+        val tmp = File(clip.sidecarFile.parentFile, clip.sidecarFile.name + ".tmp")
+        tmp.writeText(changed.toJson())
+        if (!tmp.renameTo(clip.sidecarFile)) error("could not write ${clip.sidecarFile.name}")
+        clip.resultsFile.delete()
+        com.motcap.diag.FieldLog.i("results", "${clip.stem}: exercise ${sc.drill} → $drill${recipe?.let { " (${it.id})" } ?: ""}, view $view")
+        return clip.poseFile.exists()
     }
 
     fun loadPose(clip: Clip): PoseFile? =

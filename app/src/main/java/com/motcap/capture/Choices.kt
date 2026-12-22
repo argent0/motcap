@@ -16,6 +16,8 @@ enum class Drill(val label: String) {
     @SerialName("new_exercise") NEW_EXERCISE("New exercise"),
     /** Judged by a form recipe; the sidecar's `recipe` names which. Its chips show recipe names. */
     @SerialName("recipe") RECIPE("Recipe"),
+    /** Capture-only: recorded without analysis (no pose job). Can be analysed later from the clip. */
+    @SerialName("none") NONE("No analysis"),
 }
 
 /** Where the camera stands relative to the movement. */

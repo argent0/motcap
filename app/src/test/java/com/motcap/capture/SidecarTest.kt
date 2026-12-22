@@ -60,7 +60,22 @@ class SidecarTest {
         assertTrue(video(emptyList()).copy(drill = Drill.NEW_EXERCISE).toJson().contains("\"drill\": \"new_exercise\""))
     }
 
-    @Test fun summaryComesFromTheSamples() {
+    @Test fun captureOnlyClipsAndChangedExercisesRoundTrip() {
+        val none = video(emptyList()).copy(drill = Drill.NONE)
+        assertTrue(none.toJson().contains("\"drill\": \"none\""))
+        assertEquals(none, Sidecar.fromJson(none.toJson()))
+        // "Analyze as…" keeps what the clip was recorded as.
+        val changed = none.copy(drill = Drill.PIKE_PUSH_UP, drillRecorded = Drill.NONE)
+        val text = changed.toJson()
+        assertTrue(text, text.contains("\"drill_recorded\": \"none\""))
+        assertEquals(changed, Sidecar.fromJson(text))
+        // Files from before have no drill_recorded.
+        val old = video(emptyList()).toJson().replace(",\n    \"drill_recorded\": null", "")
+        assertTrue(old, !old.contains("drill_recorded"))
+        assertNull(Sidecar.fromJson(old).drillRecorded)
+    }
+
+        @Test fun summaryComesFromTheSamples() {
         val summary = video(listOf(GravitySample(0.0, 0f, 9.81f, 0f))).gravity.summary
         assertNotNull(summary)
         assertEquals(listOf(0.0, 1.0), summary!!.imageDown)

@@ -59,7 +59,10 @@ object ClipUpload {
     /** Label sent with the key, so the receiver log says which phone: the model, e.g. SM-A536E. */
     fun phoneLabel(): String = android.os.Build.MODEL.filter { it.isLetterOrDigit() || it in " ._-" }.take(40).ifEmpty { "phone" }
 
-    /** Send New exercise clips over mobile data too (Tailscale from the park). On by default. */
+    /**
+     * When Send is tapped on a New exercise clip, mobile data may carry it (Tailscale from the
+     * park). On by default. Nothing is ever sent without a tap.
+     */
     fun newOnMobile(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_NEW_ON_MOBILE, true)
 
