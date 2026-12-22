@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The desktop receiver speaks plain HTTP on the home network, addressed by IP
+     (domain-config can't match IP ranges), so cleartext is allowed. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

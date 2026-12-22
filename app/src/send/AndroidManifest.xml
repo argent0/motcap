@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Merged in only when Send is built in (motcap.send in app/build.gradle.kts): clips go
+     to the motcap receiver on the desktop over the home Wi-Fi, as plain HTTP. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <application android:networkSecurityConfig="@xml/network_security_config" />
+</manifest>

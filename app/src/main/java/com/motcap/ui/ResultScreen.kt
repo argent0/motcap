@@ -113,6 +113,8 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
 
     // Share: video only, or re-encoded with the skeleton burned in.
     var askShare by remember { mutableStateOf(false) }
+    var askSend by remember { mutableStateOf(false) }
+    if (askSend) com.motcap.upload.SendFeature.Dialog(clip) { askSend = false }
     var export by remember { mutableStateOf<com.motcap.results.OverlayExport?>(null) }
     var exportPct by remember { mutableStateOf(0) }
     DisposableEffect(video) { onDispose { export?.cancel() } }
@@ -160,6 +162,7 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
                 listOfNotNull(clip.sidecar?.drill?.label, clip.stem).joinToString(" · "),
                 color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f),
             )
+            if (com.motcap.upload.SendFeature.AVAILABLE) TextButton(onClick = { askSend = true }) { Text("Send") }
             TextButton(onClick = { askShare = true }) { Text("Share") }
         }
 

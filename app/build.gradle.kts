@@ -65,6 +65,21 @@ android {
         noCompress += "task"
     }
     sourceSets["main"].assets.srcDir(poseModelDir)
+
+    // Send to the desktop receiver is optional: `./gradlew assembleDebug -Pmotcap.send=false`
+    // builds the app without it: no upload code, no INTERNET permission, no cleartext HTTP.
+    val sendEnabled = (findProperty("motcap.send") as String?)?.toBoolean() ?: true
+    if (sendEnabled) {
+        sourceSets["main"].java.srcDir("src/send/java")
+        sourceSets["main"].res.srcDir("src/send/res")
+        sourceSets["test"].java.srcDir("src/sendTest/java")
+        // INTERNET permission and the cleartext config; a build-type manifest is merged over main.
+        for (bt in listOf("debug", "release")) sourceSets[bt].manifest.srcFile("src/send/AndroidManifest.xml")
+    } else {
+        sourceSets["main"].java.srcDir("src/nosend/java")
+        // Removes the INTERNET permission the libraries bring in.
+        for (bt in listOf("debug", "release")) sourceSets[bt].manifest.srcFile("src/nosend/AndroidManifest.xml")
+    }
 }
 
 dependencies {

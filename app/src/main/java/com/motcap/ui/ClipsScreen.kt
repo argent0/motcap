@@ -105,6 +105,7 @@ private fun row(clip: Clip): ClipRow {
     val detail = listOfNotNull(
         sc?.drill?.label, sc?.cameraView?.label, sc?.lens?.let { "${it.label.lowercase()} camera" },
         sc?.durationS?.let { "%.1f s".format(it) },
+        if (com.motcap.upload.SendFeature.isSent(clip)) "sent" else null,
     ).joinToString(" · ")
     val res: ClipResult? = if (clip.resultsFile.exists()) runCatching { ClipResult.fromJson(clip.resultsFile.readText()) }.getOrNull() else null
     val (status, color) = when {
