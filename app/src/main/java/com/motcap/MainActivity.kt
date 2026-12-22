@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
                 var screen by rememberSaveable { mutableStateOf("camera") }
                 onCamera = screen == "camera"
                 androidx.compose.runtime.LaunchedEffect(screen) {
-                    FieldLog.i("ui", "screen ${if (screen.startsWith("/")) "results " + File(screen).name else screen}")
+                    FieldLog.i("ui", "screen ${if (screen.startsWith("/")) "open " + File(screen).name else screen}")
                 }
                 BackHandler(enabled = screen != "camera") {
                     screen = if (screen == "clips") "camera" else "clips"
@@ -49,7 +49,9 @@ class MainActivity : ComponentActivity() {
                         onOpenResult = { screen = it.absolutePath },
                     )
                     "clips" -> ClipsScreen(root, onOpen = { screen = it.absolutePath }, onBack = { screen = "camera" })
-                    else -> ResultScreen(File(screen), onBack = { screen = "clips" })
+                    // A photo from Capture mode opens full screen; a video opens its player and results.
+                    else -> if (File(screen).extension.lowercase() in setOf("jpg", "jpeg")) com.motcap.ui.PhotoScreen(File(screen), onBack = { screen = "clips" })
+                    else ResultScreen(File(screen), onBack = { screen = "clips" })
                 }
             }
         }

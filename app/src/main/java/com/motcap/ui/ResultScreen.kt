@@ -119,6 +119,8 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
                 }
             })
             prepare()
+            // Tapping a video in the list plays it.
+            playWhenReady = true
         }
     }
     DisposableEffect(player) { onDispose { player.release() } }
@@ -447,11 +449,11 @@ private fun RepList(reps: List<RepCard>, tNow: Double, seek: (Double) -> Unit) {
 }
 
 /** Opens Android's share sheet (WhatsApp, Gmail, Drive…) with the clip's video. */
-private fun shareFile(context: android.content.Context, video: File, title: String) {
+internal fun shareFile(context: android.content.Context, video: File, title: String) {
     try {
         val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.share", video)
         val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-            type = "video/mp4"
+            type = if (video.extension.lowercase() in setOf("jpg", "jpeg")) "image/jpeg" else "video/mp4"
             putExtra(android.content.Intent.EXTRA_STREAM, uri)
             clipData = android.content.ClipData.newRawUri(video.name, uri)
             addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
