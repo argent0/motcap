@@ -1,0 +1,19 @@
+# Gives every New exercise clip in the receiver's inbox a first look, and has Claude write
+# the questions to ask (analysis/questions.md). NOT ENABLED. To use it:
+#   cp tools/agent/systemd/motcap-inbox-watch.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now motcap-inbox-watch
+# Drop --ask-claude to only run first_look.py.
+[Unit]
+Description=motcap inbox: first form look at New exercise clips
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/software/motion-camera
+ExecStart=/usr/bin/python3 %h/software/motion-camera/tools/agent/inbox_watch.py --ask-claude --claude %h/.local/bin/claude
+Restart=on-failure
+RestartSec=60
+Nice=10
+
+[Install]
+WantedBy=default.target

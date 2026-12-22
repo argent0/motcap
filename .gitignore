@@ -7,3 +7,6 @@ local.properties
 captures/
 # Downloaded model weights (see app/build.gradle.kts downloadPoseModels)
 models/
+
+# Python bytecode from tools/
+__pycache__/

@@ -1,0 +1,17 @@
+# The motcap receiver on the Tailscale address only, with phone keys. NOT ENABLED. To use it:
+#   pair the phone once by hand first:  python3 tools/motcap_receiver.py --tailscale --pair a53
+#   cp tools/agent/systemd/motcap-receiver.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now motcap-receiver
+[Unit]
+Description=motcap receiver (Tailscale only)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 %h/software/motion-camera/tools/motcap_receiver.py --tailscale
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

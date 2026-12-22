@@ -12,11 +12,22 @@ import kotlin.system.exitProcess
  * Desktop runner for the phone's form engine, for `tools/agent/recipe_tool.py`:
  *
  *     ./gradlew -q :analysis:formRecipe --args="RECIPE.form.json CLIP.pose.json [CLIP.json]"
+ *     ./gradlew -q :analysis:formRecipe --args="--validate RECIPE.form.json"
  *
  * Prints the [FormMetrics] JSON on stdout. Gravity comes from the sidecar's
  * `gravity.summary.image_down` when given; exit 2 on a bad recipe or clip.
  */
 fun main(args: Array<String>) {
+    if (args.size == 2 && args[0] == "--validate") {
+        try {
+            val r = FormRecipe.fromJson(File(args[1]).readText())
+            println("ok ${r.id} rev ${r.rev}: ${r.measures.size} measures, ${r.checks.size} checks" + if (r.reps != null) ", reps on ${r.reps.measure}" else ", hold")
+            return
+        } catch (e: Exception) {
+            System.err.println("error: ${e.message}")
+            exitProcess(2)
+        }
+    }
     if (args.size !in 2..3) {
         System.err.println("usage: formRecipe RECIPE.form.json CLIP.pose.json [CLIP.json]")
         exitProcess(64)
