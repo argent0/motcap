@@ -89,6 +89,7 @@ class PoseWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     private fun resultSummary(r: com.motcap.analysis.ClipResult): String = buildString {
         append("results ${r.drill}")
         if (r.ring != null) append(": ${r.ring!!.nCircles} circles")
+        else if (r.form != null) append(": ${r.form!!.reps.size} reps; ${r.form!!.cues.size} form cues")
         else if (r.recipe != null) append(": ${r.nWorking} working reps, ${r.nPrep} warm-up")
         r.walk?.let { w ->
             append(": ${w.view}, ${w.steps.size} steps, legs in shot ${Math.round(w.legsInShot * 100)}%")
@@ -200,11 +201,14 @@ class PoseWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
         /** Tango is analysed at the full 30 fps (decision 6); rep drills at their recipe's rate. */
         const val TANGO_SAMPLE_FPS = 30.0
+        /** Pike push-ups and ring leg raises: 15 fps, as the field-trip clips they were tuned on. */
+        const val FORM_SAMPLE_FPS = 15.0
 
         fun sampleFpsFor(drill: Drill?): Double = when (drill) {
             Drill.PULL_UP -> Recipe.builtin("pull_up").pose?.sampleFps ?: 15.0
             Drill.PUSH_UP -> Recipe.builtin("push_up").pose?.sampleFps ?: 15.0
             Drill.RING_CIRCLES -> Recipe.builtin("ring_circles").pose?.sampleFps ?: 30.0
+            Drill.PIKE_PUSH_UP, Drill.RING_LEG_RAISE -> FORM_SAMPLE_FPS
             Drill.TANGO_WALK, null -> TANGO_SAMPLE_FPS
         }
 

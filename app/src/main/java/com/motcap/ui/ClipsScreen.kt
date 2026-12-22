@@ -118,6 +118,9 @@ private fun row(clip: Clip): ClipRow {
     val res: ClipResult? = if (clip.resultsFile.exists()) runCatching { ClipResult.fromJson(clip.resultsFile.readText()) }.getOrNull() else null
     val (status, color) = when {
         res?.ring != null && res.note == null -> "${res.ring!!.nCircles} circles" to Color(0xFF7CFC9A)
+        res?.form != null && res.note == null ->
+            (if (res.form!!.cues.isEmpty()) "${res.nWorking} reps · form ok" else "${res.nWorking} reps · ${res.form!!.cues.size} to fix") to
+                (if (res.form!!.cues.isEmpty()) Color(0xFF7CFC9A) else Color(0xFFFFB74D))
         res != null && res.recipe != null && res.note == null -> "${res.nWorking} reps" to Color(0xFF7CFC9A)
         res != null -> "Pose" to Color(0xFF90CAF9)
         clip.poseFile.exists() -> "Pose" to Color(0xFF90CAF9)

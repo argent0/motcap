@@ -49,6 +49,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.motcap.analysis.ClipResult
+import com.motcap.analysis.FormCheck
+import com.motcap.analysis.FormMetrics
 import com.motcap.analysis.PoseFile
 import com.motcap.analysis.RepCard
 import com.motcap.analysis.RingMetrics
@@ -197,6 +199,7 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
                 res == null -> Text("Pose found, but the results could not be computed.", color = Color(0xFFFF8A80))
                 res.walk != null -> WalkResults(res.walk!!, tNow, seek)
                 res.ring != null -> RingResults(res.ring!!, tNow, seek)
+                res.form != null -> FormResults(res.form!!, tNow, seek)
                 else -> {
                     Summary(res)
                     // Elbow angle only means something for the rep drills (arms swing toward the camera in tango).
@@ -419,6 +422,60 @@ private fun RingResults(ring: RingMetrics, tNow: Double, seek: (Double) -> Unit)
                 )
             }
         }
+    }
+}
+
+// ---- form drills (pike push-up, ring leg raises) -------------------------------------------
+
+private val FORM_BAD = Color(0xFFFFB74D)
+
+/**
+ * Form first: what to fix (checks most reps missed), then the measured signal with each rep
+ * shaded and the target dashed, then every rep's checks. Tap a rep to jump to it.
+ */
+@Composable
+private fun FormResults(f: FormMetrics, tNow: Double, seek: (Double) -> Unit) {
+    val n = f.reps.size
+    Text(
+        if (n == 0) "No reps found" else if (f.cues.isEmpty()) "Form looks good · $n reps" else "${f.cues.size} to fix · $n reps",
+        color = if (n > 0 && f.cues.isEmpty()) WORKING else Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+    )
+    for (c in f.cues) Text("• $c", color = FORM_BAD, fontSize = 13.sp)
+    for (note in f.notes) Text(note, color = Color.Gray, fontSize = 12.sp)
+    SeriesChart(
+        f.series.t, listOf(f.series.v to TRUNK), f.reps.map { listOf(it.t0, it.t1) }, emptyList(), tNow, seek,
+        Modifier.fillMaxWidth().height(90.dp).padding(vertical = 4.dp),
+        pad = 0.0, spanColor = WORKING, refs = listOfNotNull(f.series.ref),
+    )
+    Text("${f.series.label}; target dashed", color = Color.Gray, fontSize = 12.sp)
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 4.dp)) {
+        items(f.reps, key = { it.rep }) { r ->
+            val active = tNow >= r.t0 && tNow <= r.t1
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(if (active) Color(0xFF263238) else Color(0xFF151515), RoundedCornerShape(6.dp))
+                    .clickable { seek(r.t0) }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                Text("Rep ${r.rep} · %.1f s".format(r.tKey), color = Color.White, fontSize = 14.sp)
+                for (c in r.checks) CheckRow(c)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CheckRow(c: FormCheck) {
+    val color = when (c.ok) { true -> WORKING; false -> FORM_BAD; null -> Color.LightGray }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(c.label, color = Color.LightGray, fontSize = 13.sp)
+        Text(
+            buildString {
+                append(c.value?.let { v -> (if (v == Math.rint(v)) v.toLong().toString() else v.toString()) + c.unit } ?: "not visible")
+                if (c.target.isNotEmpty()) append("  (${c.target})")
+            },
+            color = color, fontSize = 13.sp,
+        )
     }
 }
 

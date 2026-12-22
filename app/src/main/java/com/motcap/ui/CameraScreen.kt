@@ -76,6 +76,10 @@ private fun defaultView(drill: Drill) = when (drill) {
     Drill.TANGO_WALK -> CameraView.SIDE
     // The ring circles analysis measures wrist separation across the image: face the camera.
     Drill.RING_CIRCLES -> CameraView.TOWARD
+    // Elbow, hip and forearm angles of a pike push-up are read side-on.
+    Drill.PIKE_PUSH_UP -> CameraView.SIDE
+    // Thigh height reads the same from the front; arms and shoulders are both in view.
+    Drill.RING_LEG_RAISE -> CameraView.TOWARD
 }
 
 @Composable

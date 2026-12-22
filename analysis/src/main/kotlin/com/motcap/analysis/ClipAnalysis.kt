@@ -31,6 +31,8 @@ data class ClipResult(
     val walk: WalkMetrics? = null,
     /** Ring circles (periods, wrist MAJ, shoulder-jerk hull); null for other drills. [nWorking] is the circle count. */
     val ring: RingMetrics? = null,
+    /** Form checks per rep (pike push-ups, ring leg raises); null for other drills. [nWorking] is the rep count. */
+    val form: FormMetrics? = null,
     /** Why something is missing (no recipe, too little pose, an analysis error). */
     val note: String? = null,
 ) {
@@ -77,6 +79,9 @@ object ClipAnalysis {
 
     const val WALK_DRILL = "tango_walk"
 
+    /** Form-first drills: analysed in code, results in [ClipResult.form]. */
+    val FORM_DRILLS = setOf(PikePushUp.ID, RingLegRaise.ID)
+
     /**
      * @param view the sidecar's camera view (`side`, `toward`, `back`); used by tango walks.
      * @param cameraDown gravity-down in camera axes from the sidecar ([TangoWalk.cameraDownFromGravity]).
@@ -94,6 +99,21 @@ object ClipAnalysis {
                 ClipResult(drill = drill, elbow = elbow, walk = TangoWalk.analyze(pose, view, cameraDown))
             } catch (e: Exception) {
                 ClipResult(drill = drill, elbow = elbow, note = "Walk analysis failed: ${e.message}")
+            }
+        }
+        if (drill in FORM_DRILLS) {
+            return try {
+                val form = when (drill) {
+                    PikePushUp.ID -> PikePushUp.analyze(pose, cameraDown)
+                    else -> RingLegRaise.analyze(pose, cameraDown)
+                }
+                ClipResult(
+                    drill = drill, primaryLabel = form.series.label, torsoPx = Body.torsoPx(tracks)?.let { r(it, 1) },
+                    nWorking = form.reps.size, setT0 = form.reps.firstOrNull()?.t0, setT1 = form.reps.lastOrNull()?.t1,
+                    elbow = elbow, form = form,
+                )
+            } catch (e: Exception) {
+                ClipResult(drill = drill, elbow = elbow, note = "Form analysis failed: ${e.message}")
             }
         }
         val recipeId = RECIPE_FOR_DRILL[drill]

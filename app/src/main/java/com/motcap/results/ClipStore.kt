@@ -2,7 +2,9 @@ package com.motcap.results
 
 import com.motcap.analysis.ClipAnalysis
 import com.motcap.analysis.ClipResult
+import com.motcap.analysis.PikePushUp
 import com.motcap.analysis.PoseFile
+import com.motcap.analysis.RingLegRaise
 import com.motcap.analysis.TangoWalk
 import com.motcap.capture.CameraView
 import com.motcap.capture.CaptureNaming
@@ -37,6 +39,8 @@ object ClipStore {
         Drill.PULL_UP -> "pull_up"
         Drill.PUSH_UP -> "push_up"
         Drill.RING_CIRCLES -> "ring_circles"
+        Drill.PIKE_PUSH_UP -> PikePushUp.ID
+        Drill.RING_LEG_RAISE -> RingLegRaise.ID
         Drill.TANGO_WALK, null -> "tango_walk"
     }
 

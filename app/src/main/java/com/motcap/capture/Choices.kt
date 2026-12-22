@@ -10,6 +10,8 @@ enum class Drill(val label: String) {
     @SerialName("push_up") PUSH_UP("Push-up"),
     @SerialName("tango_walk") TANGO_WALK("Tango walk"),
     @SerialName("ring_circles") RING_CIRCLES("Ring circles"),
+    @SerialName("pike_push_up") PIKE_PUSH_UP("Pike push-up"),
+    @SerialName("ring_leg_raise") RING_LEG_RAISE("Ring leg raises"),
 }
 
 /** Where the camera stands relative to the movement. */
