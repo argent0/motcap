@@ -69,13 +69,15 @@ object ClipUpload {
 
     private fun workName(clip: Clip) = "upload-${clip.stem}"
 
-    fun enqueue(context: Context, clip: Clip, server: String) {
+    /** Queue one clip; clips queued with the same [batchTag] share one progress notification. */
+    fun enqueue(context: Context, clip: Clip, server: String, batchTag: String = UploadNotifier.newBatchTag()) {
         val base = baseUrl(server) ?: throw IllegalArgumentException("not a server address: $server")
         val request = OneTimeWorkRequestBuilder<UploadWorker>()
             .setInputData(workDataOf(UploadWorker.KEY_VIDEO to clip.video.absolutePath, UploadWorker.KEY_BASE to base))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .addTag(UploadWorker.TAG)
+            .addTag(batchTag)
             .build()
         FieldLog.i("upload", "queued ${clip.video.name} → $base")
         WorkManager.getInstance(context).enqueueUniqueWork(workName(clip), ExistingWorkPolicy.REPLACE, request)
@@ -115,7 +117,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val clip = Clip(video)
         if (!video.exists()) {
             FieldLog.e("upload", "video missing: ${video.name}")
-            return@withContext Result.failure(workDataOf(KEY_ERROR to "video missing"))
+            return@withContext Result.failure(workDataOf(KEY_ERROR to "video missing"))  // before any notification
         }
         // Session folder name, e.g. sessions/2026-12-21/20261221_100909.mp4 → 2026-12-21.
         val date = video.parentFile?.name?.takeIf { DATE.matches(it) }
@@ -125,10 +127,21 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         FieldLog.i("upload", "start ${video.name} → $base (attempt ${runAttemptCount + 1}, ${files.size} files, %.1f MB)".format(total / 1e6))
         val t0 = System.nanoTime()
         var done = 0L
+        val batch = tags.firstOrNull { it.startsWith(UploadNotifier.BATCH_PREFIX) }
+        fun notify(progress: Float, final: WorkInfo.State? = null) {
+            if (batch != null) UploadNotifier.update(applicationContext, batch, id, clip.stem, progress, final)
+        }
+        fun failed(msg: String?): Result {
+            notify(0f, WorkInfo.State.FAILED)
+            return Result.failure(workDataOf(KEY_ERROR to msg))
+        }
+        notify(0f)
         try {
             for (f in files) {
                 put(base, date, f) { sent ->
-                    setProgressAsync(workDataOf(KEY_PROGRESS to ((done + sent).toFloat() / total)))
+                    val p = (done + sent).toFloat() / total
+                    setProgressAsync(workDataOf(KEY_PROGRESS to p))
+                    notify(p)
                 }
                 done += f.length()
             }
@@ -136,16 +149,17 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             FieldLog.e("upload", "${video.name}: ${e.message}")
             // Server errors may pass; a refused request (bad path, checksum) won't.
             return@withContext if (e.code >= 500 && runAttemptCount < MAX_ATTEMPTS) Result.retry()
-            else Result.failure(workDataOf(KEY_ERROR to e.message))
+            else failed(e.message)
         } catch (e: IOException) {
             FieldLog.w("upload", "${video.name}: ${e.javaClass.simpleName}: ${e.message} (attempt ${runAttemptCount + 1})")
             return@withContext if (runAttemptCount < MAX_ATTEMPTS) Result.retry()
-            else Result.failure(workDataOf(KEY_ERROR to "${e.javaClass.simpleName}: ${e.message}"))
+            else failed("${e.javaClass.simpleName}: ${e.message}")
         }
         val secs = (System.nanoTime() - t0) / 1e9
         val sent = ClipUpload.Sent(base, Instant.now().toString(), files.map { it.name }, total)
         ClipUpload.sentFile(clip).writeText(ClipUpload.json.encodeToString(ClipUpload.Sent.serializer(), sent))
         FieldLog.i("upload", "done ${video.name}: %.1f MB in %.1f s".format(total / 1e6, secs))
+        notify(1f, WorkInfo.State.SUCCEEDED)
         Result.success()
     }
 

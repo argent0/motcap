@@ -8,4 +8,5 @@ object SendFeature {
     const val AVAILABLE = false
     fun isSent(clip: Clip): Boolean = false
     @Composable fun Dialog(clip: Clip, onClose: () -> Unit) {}
+    @Composable fun ManyDialog(day: String, clips: List<Clip>, onClose: () -> Unit) {}
 }

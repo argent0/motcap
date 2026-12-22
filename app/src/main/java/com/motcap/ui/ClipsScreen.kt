@@ -40,6 +40,7 @@ private class ClipRow(val clip: Clip, val title: String, val detail: String, val
 @Composable
 fun ClipsScreen(root: File, onOpen: (File) -> Unit, onBack: () -> Unit) {
     var rows by remember { mutableStateOf<List<ClipRow>?>(null) }
+    var sendDay by remember { mutableStateOf(false) }
     LaunchedEffect(root) {
         rows = withContext(Dispatchers.IO) { ClipStore.list(root).map(::row) }
     }
@@ -49,7 +50,14 @@ fun ClipsScreen(root: File, onOpen: (File) -> Unit, onBack: () -> Unit) {
             Text("Recordings", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f))
             val context = androidx.compose.ui.platform.LocalContext.current
+            if (com.motcap.upload.SendFeature.AVAILABLE) TextButton(onClick = { sendDay = true }) { Text("Send") }
             TextButton(onClick = { shareLogs(context) }) { Text("Logs") }
+        }
+        if (sendDay) {
+            // Today's clips (session folder = today's date).
+            val today = java.time.LocalDate.now().toString()
+            val todays = rows.orEmpty().map { it.clip }.filter { it.video.parentFile?.name == today }
+            com.motcap.upload.SendFeature.ManyDialog(today, todays) { sendDay = false }
         }
         val list = rows
         when {
