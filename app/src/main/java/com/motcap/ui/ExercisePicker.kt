@@ -43,9 +43,13 @@ data class ExerciseChoice(val drill: Drill, val recipe: FormRecipe? = null) {
     val suggestedView: CameraView get() = Exercises.viewOf(recipe?.view) ?: Exercises.suggestedView(drill)
 
     companion object {
-        /** Built-ins in catalogue order, then each form recipe on the phone. */
+        /**
+         * Built-ins in catalogue order, then each form recipe on the phone. New exercise needs the
+         * receiver and the agent loop, so only the developer build offers it.
+         */
         fun all(recipes: List<FormRecipe>): List<ExerciseChoice> =
-            Exercises.ALL.map { ExerciseChoice(it.drill) } + recipes.map { ExerciseChoice(Drill.RECIPE, it) }
+            Exercises.ALL.filter { it.drill != Drill.NEW_EXERCISE || com.motcap.upload.SendFeature.AVAILABLE }
+                .map { ExerciseChoice(it.drill) } + recipes.map { ExerciseChoice(Drill.RECIPE, it) }
 
         fun of(drill: Drill, recipeId: String?, recipes: List<FormRecipe>): ExerciseChoice =
             ExerciseChoice(drill, if (drill == Drill.RECIPE) recipes.firstOrNull { it.id == recipeId } else null)

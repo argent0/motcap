@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Merged in when Send is left out (-Pmotcap.send=false): drops the INTERNET permission that
+<!-- User build (user flavor): drops the INTERNET permission that
      libraries (MediaPipe, Media3) declare, so this build cannot reach the network at all.
      WorkManager's ACCESS_NETWORK_STATE stays; it only reads connectivity. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"

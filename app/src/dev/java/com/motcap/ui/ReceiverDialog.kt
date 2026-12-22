@@ -33,7 +33,7 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 
 /**
- * The receiver this phone sends to (a Tailscale host name such as `desktop`, or an
+ * The receiver this phone sends to (a Tailscale host name such as `homeserver`, or an
  * address), whether it knows this phone, New exercise clips over mobile data, and fetching
  * its form recipes.
  */
@@ -70,13 +70,13 @@ fun ReceiverDialog(onClose: () -> Unit) {
         title = { Text("Receiver") },
         text = {
             Column {
-                Text("Clips you send, and every New exercise clip, go to the motcap receiver " +
-                    "(tools/motcap_receiver.py). Over Tailscale use the desktop's name, e.g. desktop.")
+                Text("Clips you send (only when you tap Send) go to the motcap receiver " +
+                    "(tools/motcap_receiver.py). Over Tailscale use the server's name: homeserver, always on.")
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = server,
                     onValueChange = { server = it; line = null },
-                    label = { Text("Receiver, e.g. desktop or 192.168.1.20:8765") },
+                    label = { Text("Receiver, e.g. homeserver or 192.168.1.20:8765") },
                     singleLine = true,
                     enabled = !busy,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),

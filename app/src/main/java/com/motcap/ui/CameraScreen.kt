@@ -95,7 +95,8 @@ private class CameraPrefs(context: android.content.Context) {
     var mode: Mode get() = get("mode", Mode.ANALYZE); set(v) = p.edit().putString("mode", v.name).apply()
     var kind: CaptureKind get() = get("kind", CaptureKind.VIDEO); set(v) = p.edit().putString("kind", v.name).apply()
     var drill: Drill
-        get() = get("drill", Drill.PIKE_PUSH_UP).takeIf { it != Drill.NONE } ?: Drill.PIKE_PUSH_UP
+        get() = get("drill", Drill.PIKE_PUSH_UP)
+            .takeIf { it != Drill.NONE && (it != Drill.NEW_EXERCISE || SendFeature.AVAILABLE) } ?: Drill.PIKE_PUSH_UP
         set(v) = p.edit().putString("drill", v.name).apply()
     var recipeId: String? get() = p.getString("recipe", null); set(v) = p.edit().putString("recipe", v).apply()
     var view: CameraView get() = get("view", CameraView.SIDE); set(v) = p.edit().putString("view", v.name).apply()

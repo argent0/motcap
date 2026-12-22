@@ -8,7 +8,7 @@ import com.motcap.ui.ReceiverDialog
 import com.motcap.ui.SendDialog
 import com.motcap.ui.SendManyDialog
 
-/** Send to the desktop receiver: built in (see `motcap.send` in app/build.gradle.kts). */
+/** Send to the desktop receiver: built into the developer build (dev flavor, app/build.gradle.kts). */
 object SendFeature {
     const val AVAILABLE = true
     fun isSent(clip: Clip): Boolean = ClipUpload.sentFile(clip).exists()

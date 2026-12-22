@@ -5,7 +5,7 @@ import androidx.compose.runtime.Composable
 import com.motcap.diag.FieldLog
 import com.motcap.results.Clip
 
-/** Send to the desktop receiver: left out of this build (`-Pmotcap.send=false`). */
+/** Send to the desktop receiver: left out of the user build (user flavor). */
 object SendFeature {
     const val AVAILABLE = false
     fun isSent(clip: Clip): Boolean = false

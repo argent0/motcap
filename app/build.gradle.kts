@@ -32,6 +32,21 @@ val downloadPoseModels by tasks.registering {
 }
 tasks.named("preBuild") { dependsOn(downloadPoseModels) }
 
+// The user build must not reach the network: no INTERNET permission in its merged manifests.
+val checkUserBuildOffline by tasks.registering {
+    description = "Fail if a user-flavor merged manifest has the INTERNET permission"
+    dependsOn("processUserDebugManifest", "processUserReleaseManifest")
+    val dir = layout.buildDirectory.dir("intermediates/merged_manifests")
+    doLast {
+        val manifests = dir.get().asFile.walkTopDown()
+            .filter { it.name == "AndroidManifest.xml" && it.path.contains("user", ignoreCase = true) }.toList()
+        check(manifests.isNotEmpty()) { "no user-flavor merged manifest under ${dir.get()}" }
+        for (m in manifests) check("android.permission.INTERNET\"" !in m.readText()) { "$m has the INTERNET permission" }
+        logger.lifecycle("user build offline: ${manifests.size} merged manifests, no INTERNET")
+    }
+}
+tasks.matching { it.name == "check" }.configureEach { dependsOn(checkUserBuildOffline) }
+
 android {
     namespace = "com.motcap"
     compileSdk = 35
@@ -66,19 +81,23 @@ android {
     }
     sourceSets["main"].assets.srcDir(poseModelDir)
 
-    // Send to the desktop receiver is optional: `./gradlew assembleDebug -Pmotcap.send=false`
-    // builds the app without it: no upload code, no INTERNET permission, no cleartext HTTP.
-    val sendEnabled = (findProperty("motcap.send") as String?)?.toBoolean() ?: true
-    if (sendEnabled) {
-        sourceSets["main"].java.srcDir("src/send/java")
-        sourceSets["main"].res.srcDir("src/send/res")
-        sourceSets["test"].java.srcDir("src/sendTest/java")
-        // INTERNET permission and the cleartext config; a build-type manifest is merged over main.
-        for (bt in listOf("debug", "release")) sourceSets[bt].manifest.srcFile("src/send/AndroidManifest.xml")
-    } else {
-        sourceSets["main"].java.srcDir("src/nosend/java")
-        // Removes the INTERNET permission the libraries bring in.
-        for (bt in listOf("debug", "release")) sourceSets[bt].manifest.srcFile("src/nosend/AndroidManifest.xml")
+    // Two builds from one codebase (PLAN.md, "Builds: user and developer"). Flavor code lives in
+    // src/dev and src/user (and src/testDev, src/testUser); their manifests merge over main.
+    flavorDimensions += "build"
+    productFlavors {
+        // Mine: the user build plus Send, the receiver and its pairing, New exercise and recipe
+        // sync. INTERNET, cleartext HTTP to the receiver only. Same id as before, so it updates
+        // the app already on the phone with its clips and settings.
+        create("dev") {
+            dimension = "build"
+            isDefault = true
+        }
+        // Release: works on the phone alone. No upload code, no INTERNET permission. Its own id
+        // (provisional) so it can sit beside the developer build.
+        create("user") {
+            dimension = "build"
+            applicationIdSuffix = ".user"
+        }
     }
 }
 
