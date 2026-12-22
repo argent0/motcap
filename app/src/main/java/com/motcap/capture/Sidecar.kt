@@ -27,6 +27,9 @@ data class Sidecar(
     val device: DeviceInfo,
     val media: MediaInfo,
     val gravity: GravityBlock,
+    /** Form recipe id and revision when [drill] is `recipe`. */
+    val recipe: String? = null,
+    @SerialName("recipe_rev") val recipeRev: Int? = null,
 ) {
     fun toJson(): String = json.encodeToString(serializer(), this)
 

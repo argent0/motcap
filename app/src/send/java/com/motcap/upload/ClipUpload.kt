@@ -19,6 +19,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -29,13 +32,45 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Sends a clip (video, sidecar, pose and results) to the motcap receiver on the desktop
- * (`tools/motcap_receiver.py`) for further analysis. One WorkManager job per clip; it waits
- * for Wi-Fi and retries with backoff. A `<stem>.sent.json` marker records a finished send.
+ * (`tools/motcap_receiver.py`), reached on the home Wi-Fi or over Tailscale. One WorkManager
+ * job per clip; it waits for Wi-Fi (or any network, for New exercise clips when allowed) and
+ * retries with backoff. A `<stem>.sent.json` marker records a finished send.
+ *
+ * Every request carries this phone's key (made once, kept in the app's preferences); the
+ * receiver accepts only paired keys. New exercise clips go to the receiver's inbox.
  */
 object ClipUpload {
     private const val PREFS = "upload"
     private const val KEY_SERVER = "server"
     private const val DEFAULT_PORT = 8765
+    private const val KEY_PHONE_KEY = "phone_key"
+    private const val KEY_NEW_ON_MOBILE = "new_on_mobile"
+
+    /** This phone's receiver key: 32 random bytes as hex, made on first use. */
+    fun phoneKey(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs.getString(KEY_PHONE_KEY, null)?.let { return it }
+        val bytes = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        val key = bytes.joinToString("") { "%02x".format(it) }
+        prefs.edit().putString(KEY_PHONE_KEY, key).commit()
+        return key
+    }
+
+    /** Label sent with the key, so the receiver log says which phone: the model, e.g. SM-A536E. */
+    fun phoneLabel(): String = android.os.Build.MODEL.filter { it.isLetterOrDigit() || it in " ._-" }.take(40).ifEmpty { "phone" }
+
+    /** Send New exercise clips over mobile data too (Tailscale from the park). On by default. */
+    fun newOnMobile(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_NEW_ON_MOBILE, true)
+
+    fun setNewOnMobile(context: Context, value: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_NEW_ON_MOBILE, value).apply()
+    }
+
+    fun authorize(c: HttpURLConnection, context: Context) {
+        c.setRequestProperty("X-Motcap-Key", phoneKey(context))
+        c.setRequestProperty("X-Motcap-Phone", phoneLabel())
+    }
 
     fun server(context: Context): String =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_SERVER, "") ?: ""
@@ -44,7 +79,7 @@ object ClipUpload {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_SERVER, value.trim()).apply()
     }
 
-    /** `192.168.1.20`, `192.168.1.20:8765` or `http://…` → base URL; null if it doesn't parse. */
+    /** `192.168.1.20`, `desktop`, `host:8765` or `http://…` → base URL; null if it doesn't parse. */
     fun baseUrl(server: String): String? {
         val s = server.trim().removeSuffix("/")
         if (s.isEmpty() || s.any { it.isWhitespace() }) return null
@@ -69,17 +104,23 @@ object ClipUpload {
 
     private fun workName(clip: Clip) = "upload-${clip.stem}"
 
+    /** New exercise clips go to the receiver's inbox for a first look. */
+    fun isNewExercise(clip: Clip): Boolean = clip.sidecar?.drill == com.motcap.capture.Drill.NEW_EXERCISE
+
     /** Queue one clip; clips queued with the same [batchTag] share one progress notification. */
     fun enqueue(context: Context, clip: Clip, server: String, batchTag: String = UploadNotifier.newBatchTag()) {
         val base = baseUrl(server) ?: throw IllegalArgumentException("not a server address: $server")
+        val inbox = isNewExercise(clip)
+        val network = if (inbox && newOnMobile(context)) NetworkType.CONNECTED else NetworkType.UNMETERED
         val request = OneTimeWorkRequestBuilder<UploadWorker>()
-            .setInputData(workDataOf(UploadWorker.KEY_VIDEO to clip.video.absolutePath, UploadWorker.KEY_BASE to base))
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build())
+            .setInputData(workDataOf(UploadWorker.KEY_VIDEO to clip.video.absolutePath, UploadWorker.KEY_BASE to base,
+                UploadWorker.KEY_INBOX to inbox))
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .addTag(UploadWorker.TAG)
             .addTag(batchTag)
             .build()
-        FieldLog.i("upload", "queued ${clip.video.name} → $base")
+        FieldLog.i("upload", "queued ${clip.video.name} → $base${if (inbox) " (inbox, $network)" else ""}")
         WorkManager.getInstance(context).enqueueUniqueWork(workName(clip), ExistingWorkPolicy.REPLACE, request)
     }
 
@@ -92,16 +133,69 @@ object ClipUpload {
     fun work(context: Context, clip: Clip): Flow<WorkInfo?> =
         WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(workName(clip)).map { it.lastOrNull() }
 
-    /** `GET /ping`: null if the receiver answered, else what went wrong. Blocking. */
-    fun ping(base: String): String? = try {
+    /** `GET /ping` with this phone's key: null if the receiver answered and knows the phone, else what is wrong. Blocking. */
+    fun ping(context: Context, base: String): String? = try {
         val c = URL("$base/ping").openConnection() as HttpURLConnection
-        c.connectTimeout = 4000; c.readTimeout = 4000
+        c.connectTimeout = 6000; c.readTimeout = 6000
+        authorize(c, context)
         try {
             val body = c.inputStream.bufferedReader().readText()
-            if (c.responseCode == 200 && "motcap-receiver" in body) null else "unexpected answer (HTTP ${c.responseCode})"
+            when {
+                c.responseCode != 200 || "motcap-receiver" !in body -> "unexpected answer (HTTP ${c.responseCode})"
+                pairedIn(body) == false -> NOT_PAIRED
+                else -> null
+            }
         } finally { c.disconnect() }
     } catch (e: IOException) {
         e.message ?: e.javaClass.simpleName
+    }
+
+    const val NOT_PAIRED = "this phone is not paired: start the receiver with --pair NAME, then Check again"
+
+    /** The ping's `paired` field: true, false, or null (an older receiver without keys). */
+    internal fun pairedIn(body: String): Boolean? = runCatching {
+        val v = json.parseToJsonElement(body).jsonObject["paired"]
+        if (v == null || v is kotlinx.serialization.json.JsonNull) null else v.jsonPrimitive.boolean
+    }.getOrNull()
+
+    @Serializable
+    data class RecipeEntry(val id: String, val name: String = id, val rev: Int = 1, val sha256: String)
+
+    @Serializable
+    data class RecipeList(val recipes: List<RecipeEntry>)
+
+    /**
+     * Fetch the receiver's form recipes into [com.motcap.results.RecipeStore]: only new or
+     * changed ones, each validated before it replaces the old. Returns a one-line summary. Blocking.
+     */
+    fun syncRecipes(context: Context, base: String): String {
+        fun get(path: String): String {
+            val c = URL("$base$path").openConnection() as HttpURLConnection
+            c.connectTimeout = 6000; c.readTimeout = 15000
+            authorize(c, context)
+            try {
+                if (c.responseCode == 401) throw IOException(NOT_PAIRED)
+                if (c.responseCode != 200) throw IOException("HTTP ${c.responseCode} for $path")
+                return c.inputStream.bufferedReader().readText()
+            } finally { c.disconnect() }
+        }
+        val list = json.decodeFromString(RecipeList.serializer(), get("/recipes")).recipes
+        var added = 0; var updated = 0; val failed = ArrayList<String>()
+        for (e in list) {
+            val have = com.motcap.results.RecipeStore.sha256(e.id)
+            if (have == e.sha256) continue
+            try {
+                com.motcap.results.RecipeStore.save(get("/recipes/${e.id}.form.json"))
+                if (have == null) added++ else updated++
+            } catch (ex: Exception) {
+                FieldLog.w("recipes", "${e.id}: ${ex.message}")
+                failed += e.id
+            }
+        }
+        val msg = "${list.size} on the receiver: $added new, $updated updated" +
+            if (failed.isEmpty()) "" else ", ${failed.size} refused (${failed.joinToString()})"
+        FieldLog.i("recipes", "sync from $base: $msg")
+        return msg
     }
 
     internal val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
@@ -114,6 +208,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val video = File(inputData.getString(KEY_VIDEO) ?: return@withContext Result.failure())
         val base = inputData.getString(KEY_BASE) ?: return@withContext Result.failure()
+        val inbox = inputData.getBoolean(KEY_INBOX, false)
         val clip = Clip(video)
         if (!video.exists()) {
             FieldLog.e("upload", "video missing: ${video.name}")
@@ -138,7 +233,8 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         notify(0f)
         try {
             for (f in files) {
-                put(base, date, f) { sent ->
+                val path = if (inbox) "inbox/${clip.stem}" else "clips/$date"
+                put(base, path, f) { sent ->
                     val p = (done + sent).toFloat() / total
                     setProgressAsync(workDataOf(KEY_PROGRESS to p))
                     notify(p)
@@ -147,9 +243,9 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             }
         } catch (e: HttpError) {
             FieldLog.e("upload", "${video.name}: ${e.message}")
-            // Server errors may pass; a refused request (bad path, checksum) won't.
+            // Server errors may pass; a refused request (bad path, checksum, unknown key) won't.
             return@withContext if (e.code >= 500 && runAttemptCount < MAX_ATTEMPTS) Result.retry()
-            else failed(e.message)
+            else failed(if (e.code == 401) ClipUpload.NOT_PAIRED else e.message)
         } catch (e: IOException) {
             FieldLog.w("upload", "${video.name}: ${e.javaClass.simpleName}: ${e.message} (attempt ${runAttemptCount + 1})")
             return@withContext if (runAttemptCount < MAX_ATTEMPTS) Result.retry()
@@ -165,10 +261,11 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
     private class HttpError(val code: Int, message: String) : IOException(message)
 
-    private fun put(base: String, date: String, file: File, onBytes: (Long) -> Unit) {
+    private fun put(base: String, path: String, file: File, onBytes: (Long) -> Unit) {
         val sha = sha256(file)
-        val c = URL("$base/clips/$date/${file.name}").openConnection() as HttpURLConnection
+        val c = URL("$base/$path/${file.name}").openConnection() as HttpURLConnection
         try {
+            ClipUpload.authorize(c, applicationContext)
             c.requestMethod = "PUT"
             c.doOutput = true
             c.connectTimeout = 10_000
@@ -215,6 +312,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         const val TAG = "upload"
         const val KEY_VIDEO = "video"
         const val KEY_BASE = "base"
+        const val KEY_INBOX = "inbox"
         const val KEY_PROGRESS = "progress"
         const val KEY_ERROR = "error"
         private const val MAX_ATTEMPTS = 5

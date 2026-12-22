@@ -49,6 +49,17 @@ class SidecarTest {
         assertEquals(Lens.BACK, Sidecar.fromJson(old).lens)
     }
 
+    @Test fun recipeDrillsNameTheirRecipeAndOldFilesHaveNone() {
+        val r = video(emptyList()).copy(drill = Drill.RECIPE, recipe = "ring_row", recipeRev = 2)
+        val text = r.toJson()
+        assertTrue(text, text.contains("\"drill\": \"recipe\"") && text.contains("\"recipe\": \"ring_row\"") && text.contains("\"recipe_rev\": 2"))
+        assertEquals(r, Sidecar.fromJson(text))
+        val old = video(emptyList()).toJson().replace(",\n    \"recipe\": null", "").replace(",\n    \"recipe_rev\": null", "")
+        assertTrue(old, !old.contains("recipe"))
+        assertNull(Sidecar.fromJson(old).recipe)
+        assertTrue(video(emptyList()).copy(drill = Drill.NEW_EXERCISE).toJson().contains("\"drill\": \"new_exercise\""))
+    }
+
     @Test fun summaryComesFromTheSamples() {
         val summary = video(listOf(GravitySample(0.0, 0f, 9.81f, 0f))).gravity.summary
         assertNotNull(summary)

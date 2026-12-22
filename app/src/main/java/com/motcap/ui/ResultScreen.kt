@@ -162,7 +162,7 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("‹ Recordings") }
             Text(
-                listOfNotNull(clip.sidecar?.drill?.label, clip.stem).joinToString(" · "),
+                listOfNotNull(ClipStore.drillLabel(clip.sidecar), clip.stem).joinToString(" · "),
                 color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f),
             )
             if (com.motcap.upload.SendFeature.AVAILABLE) TextButton(onClick = { askSend = true }) { Text("Send") }

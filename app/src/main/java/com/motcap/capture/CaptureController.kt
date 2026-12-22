@@ -36,6 +36,9 @@ data class CaptureSettings(
     val cameraView: CameraView,
     val gridMode: GridMode,
     val lens: Lens = Lens.BACK,
+    /** With [Drill.RECIPE]: the form recipe's id and revision. */
+    val recipe: String? = null,
+    val recipeRev: Int? = null,
 )
 
 /** Outcome of one capture, for the UI. */
@@ -234,6 +237,8 @@ class CaptureController(
             device = DeviceInfo(Build.MANUFACTURER, Build.MODEL, Build.VERSION.SDK_INT),
             media = mediaInfo,
             gravity = GravityBlock.of(gravity.sensorName, samples),
+            recipe = settings.recipe,
+            recipeRev = settings.recipeRev,
         )
         val out = CaptureNaming.sidecarFor(media)
         return try {

@@ -56,6 +56,11 @@ import com.motcap.capture.CaptureController
 import com.motcap.capture.CaptureResult
 import com.motcap.capture.CaptureSettings
 import com.motcap.capture.Drill
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import com.motcap.analysis.FormRecipe
+import com.motcap.results.RecipeStore
+import com.motcap.upload.SendFeature
 import com.motcap.capture.FrameOrientation
 import com.motcap.capture.GravitySampler
 import com.motcap.capture.Grid
@@ -80,6 +85,19 @@ private fun defaultView(drill: Drill) = when (drill) {
     Drill.PIKE_PUSH_UP -> CameraView.SIDE
     // Thigh height reads the same from the front; arms and shoulders are both in view.
     Drill.RING_LEG_RAISE -> CameraView.TOWARD
+    Drill.NEW_EXERCISE -> CameraView.SIDE
+    Drill.RECIPE -> CameraView.SIDE
+}
+
+/** One chip of the drill picker: a built-in drill, or a form recipe from the receiver. */
+private data class DrillChoice(val drill: Drill, val recipe: FormRecipe? = null) {
+    val label: String get() = recipe?.name ?: drill.label
+    val view: CameraView get() = when (recipe?.view) {
+        "side" -> CameraView.SIDE
+        "toward" -> CameraView.TOWARD
+        "back" -> CameraView.BACK
+        else -> defaultView(drill)
+    }
 }
 
 @Composable
@@ -148,6 +166,10 @@ private fun CameraContent(
     }
 
     var drill by rememberSaveable { mutableStateOf(Drill.PULL_UP) }
+    var recipeId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Form recipes fetched from the receiver (Clips › Receiver), read each time the camera opens.
+    var recipes by remember { mutableStateOf<List<FormRecipe>>(emptyList()) }
+    LaunchedEffect(Unit) { recipes = withContext(Dispatchers.IO) { RecipeStore.all() } }
     var view by rememberSaveable { mutableStateOf(defaultView(Drill.PULL_UP)) }
     var grid by rememberSaveable { mutableStateOf(GridMode.THIRDS) }
     var mode by rememberSaveable { mutableStateOf(Mode.VIDEO) }
@@ -214,7 +236,8 @@ private fun CameraContent(
         }
 
         val shutter: () -> Unit = {
-            val settings = CaptureSettings(drill, view, grid, controller.lens)
+            val recipe = if (drill == Drill.RECIPE) recipes.firstOrNull { it.id == recipeId } else null
+            val settings = CaptureSettings(drill, view, grid, controller.lens, recipe?.id, recipe?.rev)
             when {
                 mode == Mode.PHOTO -> controller.takePhoto(settings, onResult)
                 recording || controller.isRecording -> controller.stopRecording()
@@ -230,8 +253,17 @@ private fun CameraContent(
         LaunchedEffect(remotePresses) { remotePresses.collect { currentShutter() } }
 
         Controls(
-            drill = drill, view = view, grid = grid, mode = mode, locked = recording,
-            onDrill = { drill = it; view = defaultView(it) },
+            choices = Drill.entries.filter { it != Drill.RECIPE }.map { DrillChoice(it) } + recipes.map { DrillChoice(Drill.RECIPE, it) },
+            choice = DrillChoice(drill, if (drill == Drill.RECIPE) recipes.firstOrNull { it.id == recipeId } else null),
+            view = view, grid = grid, mode = mode, locked = recording,
+            onDrill = { c ->
+                drill = c.drill; recipeId = c.recipe?.id; view = c.view
+                if (c.drill == Drill.NEW_EXERCISE) message = when {
+                    !SendFeature.AVAILABLE -> "New exercise: this build has no Send, so clips stay on the phone"
+                    !SendFeature.isConfigured(context) -> "New exercise: set the receiver under Clips › Receiver first"
+                    else -> "New exercise: each clip goes to the receiver after its skeleton is done"
+                }
+            },
             onView = { view = it },
             onGrid = { grid = it },
             onMode = { mode = it },
@@ -281,14 +313,14 @@ private fun StatusBar(orientation: FrameOrientation?, recording: Boolean, elapse
 
 @Composable
 private fun Controls(
-    drill: Drill, view: CameraView, grid: GridMode, mode: Mode, locked: Boolean, recording: Boolean,
-    onDrill: (Drill) -> Unit, onView: (CameraView) -> Unit, onGrid: (GridMode) -> Unit, onMode: (Mode) -> Unit,
+    choices: List<DrillChoice>, choice: DrillChoice, view: CameraView, grid: GridMode, mode: Mode, locked: Boolean, recording: Boolean,
+    onDrill: (DrillChoice) -> Unit, onView: (CameraView) -> Unit, onGrid: (GridMode) -> Unit, onMode: (Mode) -> Unit,
     onShutter: () -> Unit,
     lens: Lens, onLens: (Lens) -> Unit,
     onClips: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
-        ChipRow("Drill", Drill.entries, drill, { it.label }, onDrill, enabled = !locked)
+        ChipRow("Drill", choices, choice, { it.label }, onDrill, enabled = !locked)
         ChipRow("View", CameraView.entries, view, { it.label }, onView, enabled = !locked)
         ChipRow("Grid", GridMode.entries, grid, { it.label }, onGrid, enabled = true)
         ChipRow("Camera", Lens.entries, lens, { it.label }, onLens, enabled = !locked)

@@ -41,7 +41,16 @@ object ClipStore {
         Drill.RING_CIRCLES -> "ring_circles"
         Drill.PIKE_PUSH_UP -> PikePushUp.ID
         Drill.RING_LEG_RAISE -> RingLegRaise.ID
+        Drill.NEW_EXERCISE -> ClipAnalysis.NEW_EXERCISE
+        Drill.RECIPE -> ClipAnalysis.RECIPE_DRILL
         Drill.TANGO_WALK, null -> "tango_walk"
+    }
+
+    /** Picker label of the clip's drill: the recipe name for recipe drills. */
+    fun drillLabel(sc: com.motcap.capture.Sidecar?): String? = when {
+        sc == null -> null
+        sc.drill == Drill.RECIPE -> sc.recipe?.let { id -> RecipeStore.load(id)?.name ?: id } ?: sc.drill.label
+        else -> sc.drill.label
     }
 
     fun viewId(view: CameraView?): String = when (view) {
@@ -78,7 +87,8 @@ object ClipStore {
     /** Run the analysis and write `<stem>.results.json` (atomically). */
     fun compute(clip: Clip, pose: PoseFile): ClipResult {
         val sc = clip.sidecar
-        val res = ClipAnalysis.analyze(pose, drillId(sc?.drill), viewId(sc?.cameraView), cameraDown(sc))
+        val recipe = if (sc?.drill == Drill.RECIPE) sc.recipe?.let { RecipeStore.load(it) } else null
+        val res = ClipAnalysis.analyze(pose, drillId(sc?.drill), viewId(sc?.cameraView), cameraDown(sc), recipe, sc?.recipe)
         val tmp = File(clip.resultsFile.parentFile, clip.resultsFile.name + ".tmp")
         tmp.writeText(res.toJson())
         tmp.renameTo(clip.resultsFile)

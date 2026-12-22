@@ -8,5 +8,6 @@ class MotcapApp : Application() {
     override fun onCreate() {
         super.onCreate()
         FieldLog.init(this)
+        com.motcap.results.RecipeStore.init(this)
     }
 }

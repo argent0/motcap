@@ -3,7 +3,7 @@ package com.motcap.capture
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** What is being recorded. Picks the analysis recipe in later milestones. */
+/** What is being recorded. Picks the analysis (a coded drill or a form recipe). */
 @Serializable
 enum class Drill(val label: String) {
     @SerialName("pull_up") PULL_UP("Pull-up"),
@@ -12,6 +12,10 @@ enum class Drill(val label: String) {
     @SerialName("ring_circles") RING_CIRCLES("Ring circles"),
     @SerialName("pike_push_up") PIKE_PUSH_UP("Pike push-up"),
     @SerialName("ring_leg_raise") RING_LEG_RAISE("Ring leg raises"),
+    /** Not known yet: sent to the receiver for a first look (no name needed). */
+    @SerialName("new_exercise") NEW_EXERCISE("New exercise"),
+    /** Judged by a form recipe; the sidecar's `recipe` names which. Its chips show recipe names. */
+    @SerialName("recipe") RECIPE("Recipe"),
 }
 
 /** Where the camera stands relative to the movement. */

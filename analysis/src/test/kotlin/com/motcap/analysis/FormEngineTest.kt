@@ -97,4 +97,18 @@ class FormEngineTest {
         try { FormRecipe.fromJson("""{"id":"x","name":"x","measures":{},"checks":[],"surprise":1}"""); fail("unknown key accepted") }
         catch (e: Exception) { assertTrue(e.message!!, "surprise" in e.message!!) }
     }
+
+    @Test fun clipAnalysisRunsRecipeDrillsAndLeavesNewExercisesToTheDesktop() {
+        val c = FormFixtures.clip("20261221_183643")
+        val r = FormFixtures.example("pike_push_up")
+        val res = ClipAnalysis.analyze(c.pose, ClipAnalysis.RECIPE_DRILL, "side", c.down, r, r.id)
+        assertEquals(3, res.nWorking)
+        assertEquals("pike_push_up", res.form!!.recipe)
+        assertEquals(1, res.form!!.recipeRev)
+        val missing = ClipAnalysis.analyze(c.pose, ClipAnalysis.RECIPE_DRILL, "side", c.down, null, "ring_row")
+        assertEquals("Form recipe ring_row is not on this phone", missing.note)
+        val fresh = ClipAnalysis.analyze(c.pose, ClipAnalysis.NEW_EXERCISE, "side", c.down)
+        assertTrue(fresh.note!!.startsWith("New exercise"))
+        assertEquals(null, fresh.form)
+    }
 }

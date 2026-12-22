@@ -93,7 +93,7 @@ fun SendDialog(clip: Clip, onClose: () -> Unit) {
                         val base = ClipUpload.baseUrl(server) ?: return@TextButton
                         checking = true
                         scope.launch {
-                            val err = withContext(Dispatchers.IO) { ClipUpload.ping(base) }
+                            val err = withContext(Dispatchers.IO) { ClipUpload.ping(context, base) }
                             checking = false
                             if (err == null) queue() else {
                                 FieldLog.w("upload", "receiver $base not reachable: $err")

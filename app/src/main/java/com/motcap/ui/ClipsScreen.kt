@@ -41,6 +41,7 @@ private class ClipRow(val clip: Clip, val title: String, val detail: String, val
 fun ClipsScreen(root: File, onOpen: (File) -> Unit, onBack: () -> Unit) {
     var rows by remember { mutableStateOf<List<ClipRow>?>(null) }
     var sendDay by remember { mutableStateOf(false) }
+    var receiver by remember { mutableStateOf(false) }
     LaunchedEffect(root) {
         rows = withContext(Dispatchers.IO) { ClipStore.list(root).map(::row) }
     }
@@ -51,8 +52,10 @@ fun ClipsScreen(root: File, onOpen: (File) -> Unit, onBack: () -> Unit) {
                 modifier = Modifier.weight(1f))
             val context = androidx.compose.ui.platform.LocalContext.current
             if (com.motcap.upload.SendFeature.AVAILABLE) TextButton(onClick = { sendDay = true }) { Text("Send") }
+            if (com.motcap.upload.SendFeature.AVAILABLE) TextButton(onClick = { receiver = true }) { Text("Receiver") }
             TextButton(onClick = { shareLogs(context) }) { Text("Logs") }
         }
+        if (receiver) com.motcap.upload.SendFeature.SettingsDialog { receiver = false }
         if (sendDay) {
             // Today's clips (session folder = today's date).
             val today = java.time.LocalDate.now().toString()
@@ -111,12 +114,14 @@ private fun row(clip: Clip): ClipRow {
     val title = if (stem.length >= 15) "${stem.substring(0, 4)}-${stem.substring(4, 6)}-${stem.substring(6, 8)} " +
         "${stem.substring(9, 11)}:${stem.substring(11, 13)}:${stem.substring(13, 15)}" else stem
     val detail = listOfNotNull(
-        sc?.drill?.label, sc?.cameraView?.label, sc?.lens?.let { "${it.label.lowercase()} camera" },
+        ClipStore.drillLabel(sc), sc?.cameraView?.label, sc?.lens?.let { "${it.label.lowercase()} camera" },
         sc?.durationS?.let { "%.1f s".format(it) },
         if (com.motcap.upload.SendFeature.isSent(clip)) "sent" else null,
     ).joinToString(" · ")
     val res: ClipResult? = if (clip.resultsFile.exists()) runCatching { ClipResult.fromJson(clip.resultsFile.readText()) }.getOrNull() else null
     val (status, color) = when {
+        sc?.drill == com.motcap.capture.Drill.NEW_EXERCISE ->
+            (if (com.motcap.upload.SendFeature.isSent(clip)) "Sent for a first look" else "New · to send") to Color(0xFF90CAF9)
         res?.ring != null && res.note == null -> "${res.ring!!.nCircles} circles" to Color(0xFF7CFC9A)
         res?.form != null && res.note == null ->
             (if (res.form!!.cues.isEmpty()) "${res.nWorking} reps · form ok" else "${res.nWorking} reps · ${res.form!!.cues.size} to fix") to

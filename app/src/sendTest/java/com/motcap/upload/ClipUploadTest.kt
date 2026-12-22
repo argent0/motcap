@@ -18,4 +18,17 @@ class ClipUploadTest {
         assertNull(ClipUpload.baseUrl("192.168. 0.6"))
         assertNull(ClipUpload.baseUrl("ftp://x"))
     }
+
+    @Test fun tailscaleHostNamesAreAddresses() {
+        assertEquals("http://desktop:8765", ClipUpload.baseUrl("desktop"))
+        assertEquals("http://100.64.0.1:8765", ClipUpload.baseUrl("100.64.0.1"))
+    }
+
+    @Test fun pingTellsWhetherThePhoneIsPaired() {
+        assertEquals(true, ClipUpload.pairedIn("""{"app": "motcap-receiver", "version": 2, "paired": true}"""))
+        assertEquals(false, ClipUpload.pairedIn("""{"app": "motcap-receiver", "version": 2, "paired": false}"""))
+        assertNull(ClipUpload.pairedIn("""{"app": "motcap-receiver", "version": 2, "paired": null}"""))
+        // Version 1 receivers have no keys.
+        assertNull(ClipUpload.pairedIn("""{"app": "motcap-receiver", "version": 1}"""))
+    }
 }

@@ -82,11 +82,21 @@ object ClipAnalysis {
     /** Form-first drills: analysed in code, results in [ClipResult.form]. */
     val FORM_DRILLS = setOf(PikePushUp.ID, RingLegRaise.ID)
 
+    /** Judged by a form recipe ([FormEngine]); the recipe comes with the call. */
+    const val RECIPE_DRILL = "recipe"
+
+    /** Not analysed on the phone: sent to the receiver's inbox for a first look. */
+    const val NEW_EXERCISE = "new_exercise"
+
     /**
      * @param view the sidecar's camera view (`side`, `toward`, `back`); used by tango walks.
      * @param cameraDown gravity-down in camera axes from the sidecar ([TangoWalk.cameraDownFromGravity]).
      */
-    fun analyze(pose: PoseFile, drill: String, view: String = "toward", cameraDown: DoubleArray? = null): ClipResult {
+    fun analyze(
+        pose: PoseFile, drill: String, view: String = "toward", cameraDown: DoubleArray? = null,
+        /** With [RECIPE_DRILL]: the recipe, or null when the phone no longer has it ([recipeId] names it). */
+        formRecipe: FormRecipe? = null, recipeId: String? = null,
+    ): ClipResult {
         val tracks = pose.toTracks()
         val withPose = pose.frames.count { it.xy != null }
         if (withPose < 5) return ClipResult(drill = drill, note = "Pose found in only $withPose frames")
@@ -99,6 +109,24 @@ object ClipAnalysis {
                 ClipResult(drill = drill, elbow = elbow, walk = TangoWalk.analyze(pose, view, cameraDown))
             } catch (e: Exception) {
                 ClipResult(drill = drill, elbow = elbow, note = "Walk analysis failed: ${e.message}")
+            }
+        }
+        if (drill == NEW_EXERCISE) {
+            return ClipResult(drill = drill, elbow = elbow, note = "New exercise: sent to the receiver for a first look; no form check yet")
+        }
+        if (drill == RECIPE_DRILL) {
+            if (formRecipe == null) return ClipResult(drill = drill, recipe = recipeId, elbow = elbow,
+                note = "Form recipe ${recipeId ?: "(none)"} is not on this phone")
+            return try {
+                val form = FormEngine.analyze(pose, formRecipe, cameraDown)
+                ClipResult(
+                    drill = drill, recipe = formRecipe.id, primaryLabel = form.series.label,
+                    torsoPx = Body.torsoPx(tracks)?.let { r(it, 1) },
+                    nWorking = form.reps.size, setT0 = form.reps.firstOrNull()?.t0, setT1 = form.reps.lastOrNull()?.t1,
+                    elbow = elbow, form = form,
+                )
+            } catch (e: Exception) {
+                ClipResult(drill = drill, recipe = formRecipe.id, elbow = elbow, note = "Form recipe failed: ${e.message}")
             }
         }
         if (drill in FORM_DRILLS) {
