@@ -51,6 +51,7 @@ import androidx.media3.ui.PlayerView
 import com.motcap.analysis.ClipResult
 import com.motcap.analysis.PoseFile
 import com.motcap.analysis.RepCard
+import com.motcap.analysis.RingMetrics
 import com.motcap.analysis.WalkMetrics
 import com.motcap.diag.FieldLog
 import com.motcap.results.Clip
@@ -181,7 +182,10 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
                         }
                     },
                 )
-                if (p != null) SkeletonOverlay(p, tNow, trail = result?.walk != null, Modifier.fillMaxSize().clipToBounds())
+                if (p != null) SkeletonOverlay(
+                    p, tNow, trail = result?.walk != null, Modifier.fillMaxSize().clipToBounds(),
+                    circles = result?.ring?.circles?.map { it.t0 to it.t1 }.orEmpty(),
+                )
             }
         }
 
@@ -192,6 +196,7 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
                 p == null -> Text("Not analysed yet. The analysis runs after recording; check back in a minute.", color = Color.LightGray)
                 res == null -> Text("Pose found, but the results could not be computed.", color = Color(0xFFFF8A80))
                 res.walk != null -> WalkResults(res.walk!!, tNow, seek)
+                res.ring != null -> RingResults(res.ring!!, tNow, seek)
                 else -> {
                     Summary(res)
                     // Elbow angle only means something for the rep drills (arms swing toward the camera in tango).
@@ -204,10 +209,31 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
 }
 
 @Composable
-private fun SkeletonOverlay(pose: PoseFile, tNow: Double, trail: Boolean, modifier: Modifier) {
+private fun SkeletonOverlay(
+    pose: PoseFile, tNow: Double, trail: Boolean, modifier: Modifier,
+    /** Ring circles (t0, t1): inside one, each wrist's path since the circle began is drawn. */
+    circles: List<Pair<Double, Double>> = emptyList(),
+) {
     val maxGap = 1.5 / pose.sampleFps
     val hipPath = remember(pose, trail) { if (trail) Skeleton.hipPath(pose) else emptyList() }
+    val wristPaths = remember(pose, circles.isNotEmpty()) {
+        if (circles.isEmpty()) emptyList() else listOf(Skeleton.wristPath(pose, "left") to LEFT, Skeleton.wristPath(pose, "right") to RIGHT)
+    }
     Canvas(modifier) {
+        // Wrist follow (desktop ring circles download): the trail is the current circle only.
+        val circle = circles.firstOrNull { tNow >= it.first && tNow <= it.second }
+        if (circle != null) {
+            val sx = size.width / pose.width; val sy = size.height / pose.height
+            for ((path, col) in wristPaths) {
+                var prev: Offset? = null
+                for ((t, x, y) in path) {
+                    if (t < circle.first || t > tNow) { prev = null; continue }
+                    val o = Offset(x * sx, y * sy)
+                    prev?.let { drawLine(col, it, o, strokeWidth = 3.dp.toPx()) }
+                    prev = o
+                }
+            }
+        }
         if (hipPath.isNotEmpty()) {
             // Hip-centre path over the last 3 s, fading out.
             val sx = size.width / pose.width; val sy = size.height / pose.height
@@ -340,6 +366,62 @@ private fun shareFile(context: android.content.Context, video: File, title: Stri
 
 private fun roleLabel(role: String) = when (role) { "prep" -> "warm-up"; else -> role }
 
+// ---- ring circles ----------------------------------------------------------------------
+
+/**
+ * Ring circles: wrist separation (shoulder widths) with each counted circle shaded, and a
+ * card per circle with how wide it opened, wrist smoothness (MAJ) and its shoulder-jerk share.
+ */
+@Composable
+private fun RingResults(ring: RingMetrics, tNow: Double, seek: (Double) -> Unit) {
+    val n = ring.nCircles
+    Text(if (n == 1) "1 circle" else "$n circles", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+    Text(
+        "Wrist separation in shoulder widths. Green: counted circles (wrists open ≥ %.1f, dashed). Tap to jump.".format(ring.minSw),
+        color = Color.Gray, fontSize = 12.sp,
+    )
+    SeriesChart(
+        ring.t, listOf(ring.separationSw to TRUNK), ring.circles.map { listOf(it.t0, it.t1) }, emptyList(), tNow, seek,
+        Modifier.fillMaxWidth().height(90.dp).padding(vertical = 4.dp),
+        pad = 0.0, spanColor = WORKING, refs = listOf(ring.minSw),
+    )
+    if (n == 0) {
+        Text(
+            "No circle opened the wrists ${"%.1f".format(ring.minSw)} shoulder widths apart. Film facing the camera, " +
+                "both wrists and shoulders in shot.",
+            color = Color(0xFFFFB74D), fontSize = 13.sp,
+        )
+        return
+    }
+    Text(
+        "Wrist MAJ: jerk along each circle, lower is smoother. Shoulders: share of the clip's shoulder-jerk " +
+            "envelope, lower is steadier.",
+        color = Color.Gray, fontSize = 12.sp,
+    )
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 4.dp)) {
+        items(ring.circles) { c ->
+            val active = tNow >= c.t0 && tNow <= c.t1
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(if (active) Color(0xFF263238) else Color(0xFF151515), RoundedCornerShape(6.dp))
+                    .clickable { seek(c.t0) }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("Circle ${c.rep}", color = WORKING, fontSize = 14.sp)
+                Text(
+                    buildString {
+                        append("%.1f s · open %.1f".format(c.t1 - c.t0, c.deltaSeparationSw))
+                        c.wristMaj?.let { append(" · MAJ %.1f".format(it)) }
+                        c.hullAreaRatio?.let { append(" · shoulders %.0f%%".format(it * 100)) }
+                    },
+                    color = Color.LightGray, fontSize = 13.sp,
+                )
+            }
+        }
+    }
+}
+
 // ---- tango walk ------------------------------------------------------------------------
 
 /** Hip FE and posture charts plus a list of walk measures. */
@@ -427,11 +509,16 @@ private fun walkRows(w: WalkMetrics): List<Triple<String, String, Boolean>> {
 private fun SeriesChart(
     t: List<Double>, lines: List<Pair<List<Double?>, Color>>, spans: List<List<Double>>, ticks: List<Double>,
     tNow: Double, seek: (Double) -> Unit, modifier: Modifier,
+    /** The y range always covers ±[pad] (degrees by default). */
+    pad: Double = 5.0,
+    spanColor: Color = JERK,
+    /** Dashed horizontal reference lines (e.g. a gate). */
+    refs: List<Double> = emptyList(),
 ) {
     val tEnd = t.lastOrNull()?.takeIf { it > 0 } ?: return
     val values = lines.flatMap { it.first }.filterNotNull()
     if (values.isEmpty()) return
-    val lo = minOf(values.min(), -5.0); val hi = maxOf(values.max(), 5.0)
+    val lo = minOf(values.min(), -pad); val hi = maxOf(values.max(), pad, refs.maxOrNull() ?: pad)
     Canvas(
         modifier
             .background(Color(0xFF111111), RoundedCornerShape(6.dp))
@@ -439,8 +526,12 @@ private fun SeriesChart(
     ) {
         fun x(v: Double) = (v / tEnd * size.width).toFloat()
         fun y(v: Double) = ((hi - v) / (hi - lo) * size.height).toFloat()
-        for (s in spans) if (s.size == 2) drawRect(JERK.copy(alpha = 0.22f), Offset(x(s[0]), 0f), Size(x(s[1]) - x(s[0]), size.height))
+        for (s in spans) if (s.size == 2) drawRect(spanColor.copy(alpha = 0.22f), Offset(x(s[0]), 0f), Size(x(s[1]) - x(s[0]), size.height))
         drawLine(Color(0xFF444444), Offset(0f, y(0.0)), Offset(size.width, y(0.0)), strokeWidth = 1f)
+        for (r in refs) drawLine(
+            Color(0xFF888888), Offset(0f, y(r)), Offset(size.width, y(r)), strokeWidth = 1f,
+            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8f, 8f)),
+        )
         for (tk in ticks) drawLine(Color(0xFF666666), Offset(x(tk), size.height - 6.dp.toPx()), Offset(x(tk), size.height), strokeWidth = 2f)
         for ((series, col) in lines) {
             val path = Path()

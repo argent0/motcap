@@ -46,6 +46,16 @@ object Skeleton {
         return if (kotlin.math.abs(best.t - tSeconds) <= maxGapS) best else null
     }
 
+    /** One wrist's point per frame where it is visible: (t, x px, y px). For the ring circles wrist trail. */
+    fun wristPath(pose: com.motcap.analysis.PoseFile, side: String): List<Triple<Double, Float, Float>> {
+        val w = i("${side}_wrist")
+        return pose.frames.mapNotNull { f ->
+            val xy = f.xy ?: return@mapNotNull null
+            if (xy[3 * w + 2] < MIN_VISIBILITY) return@mapNotNull null
+            Triple(f.t, xy[3 * w], xy[3 * w + 1])
+        }
+    }
+
     /** Hip-centre point per frame with a pose: (t, x px, y px), both hips visible. */
     fun hipPath(pose: com.motcap.analysis.PoseFile): List<Triple<Double, Float, Float>> {
         val l = i("left_hip"); val r = i("right_hip")

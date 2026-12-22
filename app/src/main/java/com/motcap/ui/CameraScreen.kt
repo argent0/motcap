@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,6 +74,8 @@ private fun defaultView(drill: Drill) = when (drill) {
     Drill.PULL_UP -> CameraView.BACK
     Drill.PUSH_UP -> CameraView.SIDE
     Drill.TANGO_WALK -> CameraView.SIDE
+    // The ring circles analysis measures wrist separation across the image: face the camera.
+    Drill.RING_CIRCLES -> CameraView.TOWARD
 }
 
 @Composable
@@ -302,7 +305,11 @@ private fun Controls(
 private fun <T> ChipRow(
     title: String, items: List<T>, selected: T, label: (T) -> String, onPick: (T) -> Unit, enabled: Boolean,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    // Scrolls sideways when the chips don't fit (four drills on a narrow phone).
+    Row(
+        Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         Text(title, color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(end = 2.dp))
         for (item in items) {
             FilterChip(

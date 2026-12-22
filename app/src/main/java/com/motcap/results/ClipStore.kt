@@ -36,6 +36,7 @@ object ClipStore {
     fun drillId(drill: Drill?): String = when (drill) {
         Drill.PULL_UP -> "pull_up"
         Drill.PUSH_UP -> "push_up"
+        Drill.RING_CIRCLES -> "ring_circles"
         Drill.TANGO_WALK, null -> "tango_walk"
     }
 

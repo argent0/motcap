@@ -88,7 +88,8 @@ class PoseWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
     private fun resultSummary(r: com.motcap.analysis.ClipResult): String = buildString {
         append("results ${r.drill}")
-        if (r.recipe != null) append(": ${r.nWorking} working reps, ${r.nPrep} warm-up")
+        if (r.ring != null) append(": ${r.ring!!.nCircles} circles")
+        else if (r.recipe != null) append(": ${r.nWorking} working reps, ${r.nPrep} warm-up")
         r.walk?.let { w ->
             append(": ${w.view}, ${w.steps.size} steps, legs in shot ${Math.round(w.legsInShot * 100)}%")
             if (w.left != null) append(", hip FE")
@@ -203,6 +204,7 @@ class PoseWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         fun sampleFpsFor(drill: Drill?): Double = when (drill) {
             Drill.PULL_UP -> Recipe.builtin("pull_up").pose?.sampleFps ?: 15.0
             Drill.PUSH_UP -> Recipe.builtin("push_up").pose?.sampleFps ?: 15.0
+            Drill.RING_CIRCLES -> Recipe.builtin("ring_circles").pose?.sampleFps ?: 30.0
             Drill.TANGO_WALK, null -> TANGO_SAMPLE_FPS
         }
 

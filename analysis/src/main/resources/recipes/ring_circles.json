@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "id": "ring_circles",
+  "job_id": "recipe-analysis",
+  "analysis_subdir": "ring-circles",
+  "default_tags": [
+    "ring_circles"
+  ],
+  "pose": {
+    "detector": "rtmpose",
+    "soft_acquire": true,
+    "stabilize": {
+      "engine": "none"
+    },
+    "sample_fps": 30.0,
+    "created_by": "ring-circles"
+  },
+  "signal": {
+    "landmarks": {
+      "mode": "pair_separation",
+      "pair": [
+        "left_wrist",
+        "right_wrist"
+      ],
+      "scale_pair": [
+        "left_shoulder",
+        "right_shoulder"
+      ]
+    },
+    "primary": {
+      "kind": "pair_separation",
+      "axis": "x"
+    },
+    "lpf_hz": 1.5,
+    "body_scale": {
+      "torso_from": [
+        "shoulders",
+        "hips"
+      ],
+      "normalize": "torso_px"
+    }
+  },
+  "events": {
+    "strategy": "ring_period",
+    "params": {
+      "min_prominence_px": 0.35,
+      "separation_lpf_hz": 1.2,
+      "min_rep_s": 1.2,
+      "min_ascent_s": 0.35,
+      "min_descent_s": 0.35
+    },
+    "motion_start": {
+      "enabled": true,
+      "vel_frac": 0.18,
+      "hold_s": 0.1
+    },
+    "trim": {
+      "working_gate": {
+        "metric": "period.delta_separation_sw",
+        "min_sw": 0.8,
+        "min_frac_torso": 0.0,
+        "fallback_px": 0.0
+      }
+    }
+  },
+  "metrics": [
+    {
+      "id": "wrist_maj",
+      "track": "wrist_chord",
+      "fields": [
+        "maj"
+      ]
+    },
+    {
+      "id": "hull_area_ratio",
+      "track": "shoulder_jerk_hull",
+      "fields": [
+        "ratio"
+      ]
+    }
+  ],
+  "outputs": {
+    "per_stem": [
+      "series.json",
+      "cycles.json",
+      "summary.json",
+      "overlay_stream.json"
+    ],
+    "session": [
+      "scorecard.json"
+    ]
+  },
+  "title": "Ring circles"
+}

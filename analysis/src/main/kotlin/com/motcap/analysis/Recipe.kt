@@ -8,7 +8,7 @@ import kotlinx.serialization.json.Json
  * An analysis recipe, in the desktop app's recipe JSON schema (`videos/.app/recipes/<id>/
  * recipe.json`). Only the fields motcap uses are modelled; others are ignored, so desktop
  * recipes load unchanged. Supported: `extrema_cycle` events on a `landmark_axis` or `angle`
- * primary.
+ * primary, and `ring_period` events on a `pair_separation` primary (ring circles).
  */
 @Serializable
 data class Recipe(
@@ -39,8 +39,41 @@ data class Recipe(
         )
     }
 
+    /** Ring-circle knobs for [RingCircles.analyze] (`ring_period` recipes). */
+    fun ringParams(): RingParams {
+        val p = events.params
+        val ms = events.motionStart
+        val lm = signal.landmarks
+        return RingParams(
+            pair = lm.pair!!.let { it[0] to it[1] },
+            scalePair = lm.scalePair!!.let { it[0] to it[1] },
+            axis = signal.primary.axis ?: "x",
+            lpfHz = signal.lpfHz,
+            separationLpfHz = p.separationLpfHz ?: signal.lpfHz,
+            minProminenceSw = p.minProminencePx,
+            minRepS = p.minRepS,
+            minAscentS = p.minAscentS,
+            minDescentS = p.minDescentS,
+            motionStartEnabled = ms?.enabled ?: true,
+            motionVelFrac = ms?.velFrac ?: 0.18,
+            motionHoldS = ms?.holdS ?: 0.12,
+            minSw = events.trim?.workingGate?.minSw ?: 0.8,
+        )
+    }
+
+    val isRingPeriod: Boolean get() = events.strategy == RING_PERIOD
+
     /** Throws [AnalysisError] when the recipe asks for something motcap cannot run. */
     fun validate(): Recipe {
+        if (events.strategy == RING_PERIOD) {
+            // Desktop motion.signal_primary: pair_separation needs a landmark pair and a scale pair.
+            if (signal.primary.kind != "pair_separation") fail("ring_period requires signal.primary.kind pair_separation")
+            if (signal.landmarks.mode != "pair_separation") fail("pair_separation requires landmarks.mode pair_separation")
+            if (signal.landmarks.pair?.size != 2) fail("pair_separation landmarks.pair must be length 2")
+            if (signal.landmarks.scalePair?.size != 2) fail("pair_separation landmarks.scale_pair must be length 2")
+            axis()
+            return this
+        }
         if (events.strategy != "extrema_cycle") fail("unsupported events.strategy: ${events.strategy}")
         when (signal.primary.kind) {
             "landmark_axis" -> {
@@ -92,7 +125,10 @@ data class Recipe(
             return stream.bufferedReader().use { parse(it.readText()) }
         }
 
-        val BUILTIN_IDS = listOf("pull_up", "push_up")
+        val BUILTIN_IDS = listOf("pull_up", "push_up", "ring_circles")
+
+        /** Events strategy of the desktop ring circles recipe: one period per circle. */
+        const val RING_PERIOD = "ring_period"
 
         private fun fail(msg: String): Nothing = throw AnalysisError(msg)
     }
@@ -117,6 +153,8 @@ data class SignalSpec(
 data class LandmarksSpec(
     val mode: String = "single_pair",
     val pair: List<String>? = null,
+    /** pair_separation: the pair whose separation is the unit (shoulders). */
+    @SerialName("scale_pair") val scalePair: List<String>? = null,
     @SerialName("most_confident") val mostConfident: Boolean = true,
     val joint: String? = null,
     val side: String? = null,
@@ -151,6 +189,8 @@ data class EventParamsSpec(
     @SerialName("min_rep_s") val minRepS: Double = 0.8,
     @SerialName("min_ascent_s") val minAscentS: Double = 0.5,
     @SerialName("min_descent_s") val minDescentS: Double = 0.35,
+    /** ring_period: low-pass for the separation series before periods are found. */
+    @SerialName("separation_lpf_hz") val separationLpfHz: Double? = null,
 )
 
 @Serializable
@@ -169,4 +209,6 @@ data class WorkingGateSpec(
     @SerialName("min_deg") val minDeg: Double? = null,
     @SerialName("min_frac_torso") val minFracTorso: Double? = null,
     @SerialName("fallback_px") val fallbackPx: Double? = null,
+    /** ring_period: minimum separation change of a circle, in shoulder widths. */
+    @SerialName("min_sw") val minSw: Double? = null,
 )

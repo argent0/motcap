@@ -12,13 +12,15 @@ analysis/src/test/resources/parity/:
                        chosen side the desktop wrote to series.json
   pose/<stem>.json     SAM3D shoulder/hip tracks of the pull-up clips + the desktop's
                        torso length estimate from them
+  ring/<stem>.json     RTMPose wrist/shoulder/hip tracks of the 2026-12-21 ring circles
+                       clips + the desktop ring_circles output (separation, circles)
 
-Before writing an extrema fixture the script re-runs the desktop
+Before writing an extrema or ring fixture the script re-runs the desktop
 ``periods_from_primary`` on the same input and checks that it reproduces cycles.json,
 so a fixture never encodes output from older desktop code.
 
 Run with a Python that has numpy + scipy:
-    python3 tools/export_parity_fixtures.py [--movement the desktop pipeline folder]
+    python3 tools/export_parity_fixtures.py [--movement the desktop pipeline folder] [--only ring]
 """
 from __future__ import annotations
 
@@ -51,6 +53,13 @@ ANGLE_CASES = [
     ("1000083194", "pike_push_ups", "recipe-analysis"),
 ]
 ARM = ["left_shoulder", "left_elbow", "left_wrist", "right_shoulder", "right_elbow", "right_wrist"]
+
+# Ring circles: motcap clips the desktop analysed with RTMPose (commit 2cb2cd1).
+RING_SESSION = "videos/calisthenics/2026-12-21"
+RING_STEMS = ["20261221_175900", "20261221_180210", "20261221_180404"]
+RING_LANDMARKS = ["left_wrist", "right_wrist", "left_shoulder", "right_shoulder", "left_hip", "right_hip"]
+RING_REP_KEYS = ["i0", "i_peak", "i1", "t0", "t_peak", "t1", "delta_separation_sw", "wrist_maj",
+                 "wrist_maj_l", "wrist_maj_r", "hull_area", "set_hull_area", "hull_area_ratio"]
 
 
 def fnum(v):
@@ -259,15 +268,68 @@ def export_filters() -> None:
     })
 
 
+def export_ring(movement: Path) -> None:
+    """Ring circles: desktop RTMPose tracks in, desktop analyze_tracks output out."""
+    from motion.pose_recipe import tracks_from_stem
+    from motion.recipe_load import load_recipe_params
+    from motion.ring_circles import analyze_tracks
+
+    recipe_path = movement / "videos/.app/recipes/ring_circles/recipe.json"
+    body = json.loads(recipe_path.read_text())
+    params = load_recipe_params(recipe_path)
+    root = movement / RING_SESSION
+    for stem in RING_STEMS:
+        tracks = tracks_from_stem(root / "analysis", params.pose_detector, stem)
+        if tracks is None:
+            raise SystemExit(f"no {params.pose_detector} pose for {stem}")
+        t = np.asarray(tracks["t"], float)
+        fps = float(1.0 / np.median(np.diff(t)))
+        xy_by = {k: np.asarray(v, float) for k, v in tracks["xy_by_landmark"].items()}
+        out = analyze_tracks(
+            t=t, xy_by=xy_by, recipe=body, fps=fps,
+            lpf_hz=float(params.lpf_hz),
+            min_prominence=float(params.min_prominence_px),
+            min_rep_s=float(params.min_rep_s),
+            min_ascent_s=float(params.min_ascent_s),
+            min_descent_s=float(params.min_descent_s),
+            motion_start_enabled=bool(params.motion_start_enabled),
+            motion_vel_frac=float(params.motion_vel_frac),
+            motion_hold_s=float(params.motion_hold_s),
+        )
+        # The saved summary must be what the current desktop code gives.
+        saved = json.loads((root / "analysis" / params.analysis_subdir / stem / "summary.json").read_text())
+        got = [{k: r[k] for k in RING_REP_KEYS} for r in out["reps"]]
+        want = [{k: r[k] for k in RING_REP_KEYS} for r in saved["reps"]]
+        if got != want:
+            raise SystemExit(f"desktop ring_circles output for {stem} differs from its summary.json; re-run it first")
+        write(OUT / "ring" / f"{stem}.json", {
+            "stem": stem,
+            "detector": params.pose_detector,
+            "fps": fps,
+            "t": flist(t),
+            "xy": {name: {"x": flist(xy_by[name][:, 0]), "y": flist(xy_by[name][:, 1])} for name in RING_LANDMARKS},
+            "torso_px": out["torso_px"],
+            "shoulder_px": out["shoulder_px"],
+            "set_hull_area": out["set_hull_area"],
+            "separation": flist(out["separation"]),
+            "reps": got,
+        })
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--movement", type=Path, default=Path.home() / "movement")
+    ap.add_argument("--only", choices=["ring"], help="export just this group")
     args = ap.parse_args()
     sys.path.insert(0, str(args.movement / "scripts"))
+    if args.only == "ring":
+        export_ring(args.movement)
+        return 0
     export_filters()
     export_extrema(args.movement)
     export_angles(args.movement)
     export_pullup_poses(args.movement)
+    export_ring(args.movement)
     return 0
 
 

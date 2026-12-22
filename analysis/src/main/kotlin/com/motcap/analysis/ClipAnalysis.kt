@@ -6,12 +6,13 @@ import kotlinx.serialization.json.Json
 
 /**
  * What the results screen shows for one clip, written as `<stem>.results.json` beside it.
- * Reps come from the drill's recipe (pull-up, push-up); every clip gets elbow angles.
+ * Reps come from the drill's recipe (pull-up, push-up), circles from the ring circles recipe;
+ * every clip gets elbow angles.
  */
 @Serializable
 data class ClipResult(
     val schema: String = SCHEMA,
-    /** Drill id from the sidecar: `pull_up`, `push_up`, `tango_walk`. */
+    /** Drill id from the sidecar: `pull_up`, `push_up`, `tango_walk`, `ring_circles`. */
     val drill: String,
     /** Recipe used for reps; null when the drill has none yet (tango: milestone 5). */
     val recipe: String? = null,
@@ -28,6 +29,8 @@ data class ClipResult(
     val elbow: AngleSeries? = null,
     /** Tango walk metrics (hip FE, jerk, posture, steps); null for other drills. */
     val walk: WalkMetrics? = null,
+    /** Ring circles (periods, wrist MAJ, shoulder-jerk hull); null for other drills. [nWorking] is the circle count. */
+    val ring: RingMetrics? = null,
     /** Why something is missing (no recipe, too little pose, an analysis error). */
     val note: String? = null,
 ) {
@@ -70,7 +73,7 @@ data class AngleSeries(
 
 object ClipAnalysis {
     /** Recipe per drill; drills not listed get pose and elbow angles only. */
-    val RECIPE_FOR_DRILL = mapOf("pull_up" to "pull_up", "push_up" to "push_up")
+    val RECIPE_FOR_DRILL = mapOf("pull_up" to "pull_up", "push_up" to "push_up", "ring_circles" to "ring_circles")
 
     const val WALK_DRILL = "tango_walk"
 
@@ -95,8 +98,26 @@ object ClipAnalysis {
         }
         val recipeId = RECIPE_FOR_DRILL[drill]
             ?: return ClipResult(drill = drill, elbow = elbow, note = "No analysis for drill $drill")
+        val recipe = try {
+            Recipe.builtin(recipeId)
+        } catch (e: Exception) {
+            return ClipResult(drill = drill, recipe = recipeId, elbow = elbow, note = "Recipe failed to load: ${e.message}")
+        }
+        if (recipe.isRingPeriod) {
+            val ring = try {
+                RingCircles.analyze(pose, recipe)
+            } catch (e: Exception) {
+                return ClipResult(drill = drill, recipe = recipeId, elbow = elbow, note = "Ring circles analysis failed: ${e.message}")
+            }
+            return ClipResult(
+                drill = drill, recipe = recipeId, primaryLabel = "wrist separation / shoulder width",
+                torsoPx = ring.torsoPx?.let { r(it, 1) },
+                nWorking = ring.nCircles, setT0 = ring.setT0, setT1 = ring.setT1,
+                elbow = elbow, ring = ring,
+            )
+        }
         val rep = try {
-            RecipeRunner.run(Recipe.builtin(recipeId), tracks)
+            RecipeRunner.run(recipe, tracks)
         } catch (e: Exception) {
             return ClipResult(drill = drill, recipe = recipeId, elbow = elbow, note = "Rep analysis failed: ${e.message}")
         }
