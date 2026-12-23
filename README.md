@@ -47,6 +47,7 @@ adb install -r app/build/outputs/apk/dev/debug/app-dev-debug.apk
 Debug builds are signed with your own debug key, so they can't update an APK from Releases (or
 the other way round) without uninstalling first, which deletes the app's clips.
 
-The pose model is downloaded on the first build. Release signing reads
-`~/.android/motcap-release.properties` (or `-Pmotcap.signing=<file>`) with `storeFile`,
-`storePassword`, `keyAlias` and `keyPassword`; without it the release APKs are unsigned.
+The pose model is downloaded on the first build. Release signing reads a properties file with
+`storeFile`, `storePassword`, `keyAlias` and `keyPassword`, named by `motcap.signing` in
+`~/.gradle/gradle.properties` or by `-Pmotcap.signing=<file>`; without one the release APKs are
+unsigned.
