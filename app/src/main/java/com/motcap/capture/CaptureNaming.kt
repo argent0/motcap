@@ -6,7 +6,7 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Where captures go: `<root>/sessions/<yyyy-MM-dd>/<yyyyMMdd_HHmmss>.<ext>` with the sidecar
- * beside it. The stem matches the phone-camera names in the desktop pipeline folder (e.g. 20261125_164152).
+ * beside it. The stem matches the desktop pipeline's phone-camera names (e.g. 20261125_164152).
  */
 object CaptureNaming {
     private val day = DateTimeFormatter.ofPattern("yyyy-MM-dd")

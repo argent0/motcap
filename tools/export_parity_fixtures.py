@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Export parity fixtures for the Kotlin analysis module from the desktop pipeline.
 
-Reads (never writes) the desktop pipeline folder and writes JSON under
+Reads (never writes) the desktop pipeline's folder (--movement) and writes JSON under
 analysis/src/test/resources/parity/:
 
   filters.json         scipy/numpy reference vectors (butter, filtfilt, lpf, savgol,
@@ -20,7 +20,7 @@ Before writing an extrema or ring fixture the script re-runs the desktop
 so a fixture never encodes output from older desktop code.
 
 Run with a Python that has numpy + scipy:
-    python3 tools/export_parity_fixtures.py [--movement the desktop pipeline folder] [--only ring]
+    python3 tools/export_parity_fixtures.py --movement <pipeline folder> [--only ring]
 """
 from __future__ import annotations
 
@@ -318,7 +318,7 @@ def export_ring(movement: Path) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--movement", type=Path, default=Path.home() / "movement")
+    ap.add_argument("--movement", type=Path, required=True, help="the desktop pipeline's folder")
     ap.add_argument("--only", choices=["ring"], help="export just this group")
     args = ap.parse_args()
     sys.path.insert(0, str(args.movement / "scripts"))

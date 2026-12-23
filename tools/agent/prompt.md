@@ -4,7 +4,7 @@ You are helping turn a "New exercise" clip from the motcap phone app into a **fo
 a small JSON file the phone uses to give form feedback offline. Form comes first: which joints
 matter, the angles or positions to hold, and what to avoid. Counting reps is a nice extra.
 
-The clip is in `{clip}` (inbox folder on desktop). `tools/agent/first_look.py` has
+The clip is in `{clip}` (the receiver's inbox folder). `tools/agent/first_look.py` has
 already written `{clip}/analysis/`:
 
 - `first_look.md` and `first_look.json`: what moves, angle ranges over the core of the clip,

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Receives clips sent from the motcap app, and serves it form recipes.
 
-Run on the desktop (desktop):
+Run on the home server or desktop:
 
     python3 tools/motcap_receiver.py --tailscale        # only on the Tailscale address
     python3 tools/motcap_receiver.py                    # every interface (home Wi-Fi too)
     python3 tools/motcap_receiver.py --pair a53         # accept the next new phone as "a53"
 
-then type the address it prints (e.g. desktop:8765) into the app's Send dialog.
+then type the address it prints (e.g. homeserver:8765) into the app's Send dialog.
 
 Phones and keys: each phone makes its own random key and sends it with every request
 (X-Motcap-Key, plus X-Motcap-Phone, a label). The receiver keeps only a SHA-256 of each key,
@@ -280,7 +280,8 @@ def make_server(root: Path, host: str, port: int, phones: Phones | None, recipes
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--dir", type=Path, default=Path.home() / "motcap")
+    ap.add_argument("--dir", type=Path, default=Path(os.environ.get("MOTCAP_DIR", Path.home() / "motcap")),
+                    help="data folder (default $MOTCAP_DIR or ~/motcap)")
     ap.add_argument("--recipes", type=Path, help="form recipes to serve (default <dir>/recipes)")
     where = ap.add_mutually_exclusive_group()
     where.add_argument("--tailscale", action="store_true", help="listen only on this machine's Tailscale address")

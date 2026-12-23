@@ -1,6 +1,6 @@
 package com.motcap.upload
 
-import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -13,9 +13,9 @@ class DevBuildTest {
         Class.forName("com.motcap.ui.ReceiverDialogKt")
     }
 
-    @Test fun sendsToHomeserverUnlessToldOtherwise() {
-        assertEquals("homeserver", ClipUpload.DEFAULT_SERVER)
-        assertEquals("http://homeserver:8765", ClipUpload.baseUrl(ClipUpload.DEFAULT_SERVER))
+    @Test fun noReceiverIsBuiltIn() {
+        assertTrue(ClipUpload::class.java.declaredFields.none { it.name == "DEFAULT_SERVER" })
+        assertNull(ClipUpload.baseUrl(""))
     }
 
     @Test fun manifestAsksForTheNetwork() {

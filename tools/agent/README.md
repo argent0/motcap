@@ -6,10 +6,10 @@ How an exercise motcap doesn't know becomes one it checks on the phone, offline.
    is sent on its own: when the skeleton is done, tap **Send** on the clip (results screen or
    the clip list) and video, sidecar and skeleton go over Tailscale to the receiver's inbox
    (mobile data allowed for New clips you send; switch in Clips › Receiver).
-   The receiver address is set once in Clips › Receiver, e.g. `desktop`.
-2. **Receiver** (`tools/motcap_receiver.py --tailscale`, on desktop). Only paired phones
+   The receiver address is set once in Clips › Receiver, e.g. `homeserver` (a Tailscale name) or an IP address.
+2. **Receiver** (`tools/motcap_receiver.py --tailscale`, on the home server). Only paired phones
    get in (pair once with `--pair NAME`, then *Check* on the phone). New clips land in
-   `$MOTCAP_DIR/inbox/<stem>/`; `READY` appears when the last file is in.
+   `$MOTCAP_DIR/inbox/<stem>/` (`MOTCAP_DIR` defaults to `~/motcap`); `READY` appears when the last file is in.
 3. **First look** (`first_look.py <inbox clip>`, or `inbox_watch.py`): joint angles, ranges,
    rhythm, what's hard to see, and frames with the skeleton, in `<clip>/analysis/`. With
    `inbox_watch.py --ask-claude`, Claude reads that with `prompt.md` and writes

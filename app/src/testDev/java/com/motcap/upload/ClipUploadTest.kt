@@ -20,7 +20,7 @@ class ClipUploadTest {
     }
 
     @Test fun tailscaleHostNamesAreAddresses() {
-        assertEquals("http://desktop:8765", ClipUpload.baseUrl("desktop"))
+        assertEquals("http://homeserver:8765", ClipUpload.baseUrl("homeserver"))
         assertEquals("http://100.64.0.1:8765", ClipUpload.baseUrl("100.64.0.1"))
     }
 

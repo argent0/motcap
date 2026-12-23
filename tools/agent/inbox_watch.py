@@ -15,6 +15,7 @@ For running as a user service see systemd/motcap-inbox-watch.service (not enable
 """
 
 import argparse
+import os
 import subprocess
 import sys
 import time
@@ -22,7 +23,7 @@ from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-DEFAULT_INBOX = Path.home() / "movement/videos/motcap/inbox"
+DEFAULT_INBOX = Path(os.environ.get("MOTCAP_DIR", Path.home() / "motcap")) / "inbox"
 
 
 def log(msg: str) -> None:

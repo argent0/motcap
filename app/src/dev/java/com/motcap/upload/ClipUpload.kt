@@ -75,17 +75,15 @@ object ClipUpload {
         c.setRequestProperty("X-Motcap-Phone", phoneLabel())
     }
 
-    /** homeserver is the always-on server (Tailscale name); an address typed in Receiver wins. */
-    const val DEFAULT_SERVER = "homeserver"
-
+    /** The address typed in Clips › Receiver; "" until one is set (none is built in). */
     fun server(context: Context): String =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_SERVER, null)?.takeIf { it.isNotBlank() } ?: DEFAULT_SERVER
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_SERVER, null)?.trim().orEmpty()
 
     fun setServer(context: Context, value: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_SERVER, value.trim()).apply()
     }
 
-    /** `192.168.1.20`, `desktop`, `host:8765` or `http://…` → base URL; null if it doesn't parse. */
+    /** `192.168.1.20`, `homeserver`, `host:8765` or `http://…` → base URL; null if it doesn't parse. */
     fun baseUrl(server: String): String? {
         val s = server.trim().removeSuffix("/")
         if (s.isEmpty() || s.any { it.isWhitespace() }) return null

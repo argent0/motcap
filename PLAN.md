@@ -2,7 +2,7 @@
 
 An Android camera app for recording calisthenics and tango practice and analysing the movement afterwards. Motion analysis is the core and the camera comes second.
 
-Sources: the agreed spec (below) and a study of the footage and desktop pipeline in `the desktop pipeline folder`.
+Sources: the agreed spec (below) and a study of the footage and desktop pipeline (the separate `movement` repo).
 
 ## Agreed spec
 
@@ -15,7 +15,7 @@ Sources: the agreed spec (below) and a study of the footage and desktop pipeline
 
 ## What the footage requires
 
-| Fact from `the desktop pipeline folder` | Consequence for the app |
+| Fact from the desktop pipeline | Consequence for the app |
 |---|---|
 | Portrait 1080×1920, ~30 fps. The newer Samsung files are HEVC stored landscape with a 90° rotation tag and a variable frame rate | Time everything by presentation timestamp, not frame index. Apply the rotation tag before pose estimation |
 | Phone on the ground, mostly fixed (a few handheld) | Assume a static camera. Record the gravity vector so "vertical" means true vertical, and flag shaky clips instead of stabilising them in v1 |
@@ -116,7 +116,7 @@ The desktop pipeline already has ground truth for this footage, so motcap is che
 - **Milestone 2: done (2026-12-20).** `analysis/` is a plain Kotlin/JVM module (no Android), linked into the app.
   - Ported from the desktop: the Butterworth design and `filtfilt`, the desktop `lpf`, Savitzky–Golay (`interp` edges), `find_peaks` (distance + prominence), `np.gradient`/NaN fill, elbow angle and left/right choice by confidence (`joint_chain` and `angle_roles`), `extrema_cycle` (peaks, bottoms, motion start), the working-rep gate (degrees or px), and the recipe loader (desktop recipe JSON schema).
   - Built-in recipes: `analysis/src/main/resources/recipes/{pull_up,push_up}.json`, with the same event settings as the desktop.
-  - Parity: `tools/export_parity_fixtures.py` exports fixtures from `the desktop pipeline folder` (it re-runs the desktop code first to confirm its saved output is current). The Kotlin results match scipy/numpy to 1e-9 (filters to 1e-8). They give the same reps, roles and set times on 7 clips from 2026-12-11 (4 pull-up, 1 push-up, 2 pike push-up), and the same elbow angle (within 0.001°) and chosen arm from raw RTMPose keypoints.
+  - Parity: `tools/export_parity_fixtures.py` exports fixtures from the desktop pipeline (it re-runs the desktop code first to confirm its saved output is current). The Kotlin results match scipy/numpy to 1e-9 (filters to 1e-8). They give the same reps, roles and set times on 7 clips from 2026-12-11 (4 pull-up, 1 push-up, 2 pike push-up), and the same elbow angle (within 0.001°) and chosen arm from raw RTMPose keypoints.
   - Two desktop behaviours changed for the app (decision 7). The desktop behaviour stays available as `RecipeRunner.Mode.DESKTOP_PARITY`, which the parity tests use:
     1. **Smoothing:** the primary is low-passed at the recipe's `lpf_hz` (1.5 Hz) before reps are found (`ExtremaParams.smoothPrimary`).
     2. **Pull-up gate:** a working rep must rise at least 65% of the torso length (median shoulder-to-hip distance, `Body.torsoPx`). The fixed 220 px is now only a fallback for when the hips aren't tracked.
@@ -149,9 +149,9 @@ Two builds from one codebase, as Android product flavors (`user`, `dev`). The us
 
 - **User build (release).** Works on the phone alone: record, Analyze and Capture modes, on-phone pose and form checks, the built-in drills, Clips (thumbnails, photos, playback), Analyze as…, Share through Android's share sheet, and the field log. The picker has no New exercise and no receiver recipes (bundling recipes in the app is later). It never talks to the Tailscale network or home machines. **Network:** no INTERNET permission (removed in the merged manifest); ACCESS_NETWORK_STATE stays, from WorkManager, and only reads connectivity; no cleartext config.
 - **Developer build (mine).** Everything in the user build, plus the parts that talk to my machines: the receiver and Send (one clip or today's clips), pairing and the phone key, Clips › Receiver, the New exercise flow (inbox, first look, agent loop, recipes fetched back), and recipe sync. **Network:** INTERNET and ACCESS_NETWORK_STATE, cleartext only to the receiver.
-- **Where it sends.** The receiver moves to **homeserver** (always on) as the server, and homeserver calls **desktop** (GPU, usually off) only for heavy GPU work, when it is on. The receiver address defaults to `homeserver` in the developer build.
+- **Where it sends.** The receiver moves to an always-on home server, which calls a GPU desktop (usually off) only for heavy GPU work, when it is on. The developer build has no built-in receiver address: it is set once in Clips › Receiver.
 - **Feature map.** Receiver, Send, pairing, New exercise: developer only. New exercise needs the agent loop, so the user build doesn't offer it.
-- **Checks.** Flavor tests: the user build has no upload classes and removes INTERNET; the developer build has Send, the receiver dialog and the homeserver default. Both flavors build and test before each commit.
+- **Checks.** Flavor tests: the user build has no upload classes and removes INTERNET; the developer build has Send, the receiver dialog and no built-in receiver address. Both flavors build and test before each commit.
 - **Later, not V1.** Letting end users run their own experiments or add features (their own recipes, say).
 
 ## Decisions (2026-12-20)

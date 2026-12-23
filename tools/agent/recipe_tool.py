@@ -26,7 +26,7 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-DEFAULT_RECIPES = Path.home() / "movement/videos/motcap/recipes"
+DEFAULT_RECIPES = Path(os.environ.get("MOTCAP_DIR", Path.home() / "motcap")) / "recipes"
 SIDED = {"shoulder", "elbow", "wrist", "hip", "knee", "ankle", "foot_index", "heel"}
 
 # first_look series name -> recipe measure (sided names drop their side).
