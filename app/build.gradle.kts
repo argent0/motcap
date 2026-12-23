@@ -1,3 +1,5 @@
+import java.util.Properties
+
 import java.net.URI
 
 plugins {
@@ -59,9 +61,25 @@ android {
         versionName = "0.1.0"
     }
 
+    // Release signing: the key and its passwords live outside the repo, in the file named by
+    // -Pmotcap.signing=<path> or ~/.android/motcap-release.properties (storeFile, storePassword,
+    // keyAlias, keyPassword). Without it, release APKs come out unsigned.
+    val signingProps = (findProperty("motcap.signing") as String?)?.let(::file)
+        ?: File(System.getProperty("user.home"), ".android/motcap-release.properties")
+    val releaseSigning = if (signingProps.isFile) {
+        val p = Properties().apply { signingProps.inputStream().use { load(it) } }
+        signingConfigs.create("release") {
+            storeFile = file(p.getProperty("storeFile"))
+            storePassword = p.getProperty("storePassword")
+            keyAlias = p.getProperty("keyAlias")
+            keyPassword = p.getProperty("keyPassword")
+        }
+    } else null
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = releaseSigning
         }
     }
     compileOptions {

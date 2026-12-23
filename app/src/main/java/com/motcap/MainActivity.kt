@@ -1,5 +1,6 @@
 package com.motcap
 
+import android.annotation.SuppressLint
 import android.os.Bundle
 import android.util.Log
 import android.view.KeyEvent
@@ -68,6 +69,8 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    // Activity.dispatchKeyEvent is public; lint trips on ComponentActivity's restricted override.
+    @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
             Log.i(TAG, "key ${KeyEvent.keyCodeToString(event.keyCode)} from ${event.device?.name}")
