@@ -5,12 +5,13 @@ Android 10 (API 29) or newer.
 
 ## Two builds
 
-| APK | Package | For | Network |
-|---|---|---|---|
-| `motcap-<version>.apk` (user build) | `com.motcap.user` | Anyone | None: no INTERNET permission, works on the phone alone |
-| `motcap-dev-<version>.apk` (developer build) | `com.motcap` | Development | INTERNET, only to send a clip to your own receiver when you tap Send |
+| Build | Package | Network |
+|---|---|---|
+| User build | `com.motcap.user` | None: no INTERNET permission, works on the phone alone |
+| Developer build | `com.motcap` | INTERNET, only to send a clip to your own receiver when you tap Send |
 
-Most people want the user build. The two can be installed side by side.
+Releases offer the **user build** only, as `motcap-<version>.apk`. The developer build is for
+building yourself from source (see Build from source below).
 
 ## Install
 
@@ -31,13 +32,20 @@ E5:47:64:B7:2D:79:06:6B:69:6D:03:80:2A:7C:81:A6:2A:ED:F7:36:E1:7D:03:0E:33:37:4A
 
 Check it with `apksigner verify --print-certs motcap-<version>.apk`.
 
-## Build
+## Build from source
+
+You need JDK 17 and the Android SDK (platform 35), with `sdk.dir` in `local.properties` or
+`ANDROID_HOME` set. Then:
 
 ```
-./gradlew :app:assembleUserRelease   # user build
-./gradlew :app:assembleDevRelease    # developer build
+./gradlew :app:assembleUserDebug     # user build   -> app/build/outputs/apk/user/debug/
+./gradlew :app:assembleDevDebug      # developer build -> app/build/outputs/apk/dev/debug/
 ./gradlew check                      # tests, and the check that the user build has no INTERNET
+adb install -r app/build/outputs/apk/dev/debug/app-dev-debug.apk
 ```
+
+Debug builds are signed with your own debug key, so they can't update an APK from Releases (or
+the other way round) without uninstalling first, which deletes the app's clips.
 
 The pose model is downloaded on the first build. Release signing reads
 `~/.android/motcap-release.properties` (or `-Pmotcap.signing=<file>`) with `storeFile`,
