@@ -422,13 +422,16 @@ private fun AngleChart(res: ClipResult, tNow: Double, seek: (Double) -> Unit, mo
     val e = res.elbow ?: return
     val tEnd = e.t.lastOrNull()?.takeIf { it > 0 } ?: return
     val scale = remember(res) { res.elbowScale() }
+    // Only the set when there is one: no mount, no dismount. The rest stays on the player's own bar.
+    val from = res.playWindow?.start ?: 0.0
+    val to = res.playWindow?.end ?: tEnd
     Canvas(
         modifier
-            .clipToBounds() // outside the set the angle may leave the scale
+            .clipToBounds() // cuts off what lies outside the set
             .background(Color(0xFF111111), RoundedCornerShape(6.dp))
-            .pointerInput(tEnd) { detectTapGestures { o -> seek(o.x / size.width * tEnd) } },
+            .pointerInput(from, to) { detectTapGestures { o -> seek(from + o.x / size.width * (to - from)) } },
     ) {
-        fun x(t: Double) = (t / tEnd * size.width).toFloat()
+        fun x(t: Double) = ((t - from) / (to - from) * size.width).toFloat()
         fun y(deg: Double): Float {
             val bent = (scale.endInclusive - deg) / (scale.endInclusive - scale.start) // 0 straight, 1 bent
             return ((if (res.elbowBentUp) 1 - bent else bent) * size.height).toFloat()
