@@ -105,11 +105,12 @@ android {
     flavorDimensions += "build"
     productFlavors {
         // Mine: the user build plus Send, the receiver and its pairing, New exercise and recipe
-        // sync. INTERNET, cleartext HTTP to the receiver only. Same id as before, so it updates
-        // the app already on the phone with its clips and settings.
+        // sync. INTERNET, cleartext HTTP to the receiver only. Since 2026-12-25 its id is
+        // com.motcap.test: the app under the old id was signed with another computer's debug key.
         create("dev") {
             dimension = "build"
             isDefault = true
+            applicationIdSuffix = ".test"
         }
         // Release: works on the phone alone. No upload code, no INTERNET permission. Its own id
         // (provisional) so it can sit beside the developer build.

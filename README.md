@@ -8,7 +8,7 @@ Android 10 (API 29) or newer.
 | Build | Package | Network |
 |---|---|---|
 | User build | `com.motcap.user` | None: no INTERNET permission, works on the phone alone |
-| Developer build | `com.motcap` | INTERNET, only to send a clip to your own receiver when you tap Send |
+| Developer build | `com.motcap.test` | INTERNET, only to send a clip to your own receiver when you tap Send |
 
 Releases offer the **user build** only, as `motcap-<version>.apk`. The developer build is for
 building yourself from source (see Build from source below).
