@@ -24,6 +24,8 @@ data class ClipResult(
     @SerialName("n_ignored") val nIgnored: Int = 0,
     @SerialName("set_t0") val setT0: Double? = null,
     @SerialName("set_t1") val setT1: Double? = null,
+    /** The set is free of the mount and the dismount, so playback keeps to it ([playWindow]). */
+    @SerialName("play_set") val playSet: Boolean = false,
     val reps: List<RepCard> = emptyList(),
     /** Elbow angle of the arm tracked best (the arm reps are measured on for push-ups). */
     val elbow: AngleSeries? = null,
@@ -38,12 +40,28 @@ data class ClipResult(
 ) {
     fun toJson(): String = json.encodeToString(serializer(), this)
 
+    /** What playback runs over and repeats; null plays the whole clip. The video file is never cut. */
+    val playWindow: PlayWindow? get() {
+        val a = setT0; val b = setT1
+        return if (playSet && a != null && b != null && b > a) PlayWindow(a, b) else null
+    }
+
     companion object {
         /** v4 counts pull-ups only while hanging from the bar; older files are recomputed. */
         const val SCHEMA = "motcap.results.v4"
         private val json = Json { encodeDefaults = true; explicitNulls = false; ignoreUnknownKeys = true }
         fun fromJson(text: String): ClipResult = json.decodeFromString(serializer(), text)
     }
+}
+
+/** The set, in seconds of the video. */
+data class PlayWindow(val start: Double, val end: Double) {
+    /**
+     * True when playback has just run past the end of the set and should go back to [start].
+     * [before] and [now] are positions with no seek in between (NaN after one), so a jump to the
+     * part after the set plays on.
+     */
+    fun reachedEnd(before: Double, now: Double): Boolean = before < end && now >= end
 }
 
 @Serializable
@@ -191,6 +209,7 @@ object ClipAnalysis {
             torsoPx = rep.torsoPx?.let { r(it, 1) },
             nWorking = tr.nWorking, nPrep = tr.nPrep, nIgnored = tr.nIgnored,
             setT0 = tr.setT0?.let { r(it, 3) }, setT1 = tr.setT1?.let { r(it, 3) },
+            playSet = rep.hangs != null && tr.nWorking > 0,
             reps = cards, elbow = elbow,
             note = if (rep.hangs?.isEmpty() == true) "No hang from a bar found, so no pull-ups were counted" else null,
         )

@@ -109,6 +109,9 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
         loaded = true
     }
 
+    // Set by every jump in playback, so running past the end of the set is told from a seek.
+    val lastPos = remember(video) { doubleArrayOf(Double.NaN) }
+    val window by androidx.compose.runtime.rememberUpdatedState(result?.playWindow)
     val player = remember(video) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(video.toURI().toString()))
@@ -117,16 +120,42 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                     FieldLog.e("results", "playback of ${video.name} failed: ${error.errorCodeName}", error)
                 }
+
+                override fun onPositionDiscontinuity(
+                    oldPosition: androidx.media3.common.Player.PositionInfo,
+                    newPosition: androidx.media3.common.Player.PositionInfo, reason: Int,
+                ) {
+                    lastPos[0] = Double.NaN
+                    // The clip ran out after a jump past the set: repeat the set, not the walk-in.
+                    if (reason == androidx.media3.common.Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
+                        window?.let { seekTo((it.start * 1000).toLong()) }
+                    }
+                }
             })
             prepare()
-            // Tapping a video in the list plays it.
-            playWhenReady = true
+            // Tapping a video in the list plays it. Pull-ups wait for the results: they start at the set.
+            playWhenReady = clip.sidecar?.drill != Drill.PULL_UP
         }
     }
     DisposableEffect(player) { onDispose { player.release() } }
     var tNow by remember { mutableDoubleStateOf(0.0) }
     LaunchedEffect(player) {
-        while (true) withFrameNanos { tNow = player.currentPosition / 1000.0 }
+        while (true) withFrameNanos {
+            val t = player.currentPosition / 1000.0
+            val w = window
+            if (w != null && player.isPlaying && w.reachedEnd(lastPos[0], t)) {
+                player.seekTo((w.start * 1000).toLong())
+            } else {
+                lastPos[0] = t
+            }
+            tNow = t
+        }
+    }
+    // Start at the set once it is known; the rest of the clip stays there to scrub to.
+    LaunchedEffect(player, loaded, result?.playWindow) {
+        if (!loaded || clip.sidecar?.drill != Drill.PULL_UP) return@LaunchedEffect
+        result?.playWindow?.let { player.seekTo((it.start * 1000).toLong()) }
+        player.playWhenReady = true
     }
     val seek: (Double) -> Unit = { t -> player.seekTo((t * 1000).toLong().coerceAtLeast(0)) }
 

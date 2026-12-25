@@ -55,6 +55,26 @@ class BarHangTest {
         assertTrue("every card is inside the hang", res.reps.all { it.t0 >= 6.4 && it.t1 <= 23.1 })
     }
 
+    @Test fun playbackKeepsToTheSet() {
+        val res = ClipAnalysis.analyze(pullUps(List(4) { 415.0 }), "pull_up")
+        val w = res.playWindow!!
+        assertEquals(res.setT0!!, w.start, 0.0)
+        assertEquals("ends once lowered, before the drop at 23 s", 22.6, w.end, 0.5)
+        assertEquals(res.reps.last().t1, w.end, 0.0)
+        assertEquals(w, ClipResult.fromJson(res.toJson()).playWindow)
+
+        assertTrue(w.reachedEnd(w.end - 0.02, w.end + 0.01))
+        assertTrue("inside the set plays on", !w.reachedEnd(w.start, w.start + 0.02))
+        assertTrue("after a jump past the set plays on", !w.reachedEnd(Double.NaN, w.end + 1))
+        assertTrue("past the set plays on", !w.reachedEnd(w.end + 1, w.end + 1.02))
+    }
+
+    @Test fun withoutASetTheWholeClipPlays() {
+        assertNull(ClipAnalysis.analyze(FormFixtures.clip("20261221_181812").pose, "pull_up").playWindow)
+        assertNull("push-ups play as before", ClipAnalysis.analyze(FormFixtures.clip("20261221_183506").pose, "push_up").playWindow)
+        assertNull("older results", ClipResult(drill = "pull_up", recipe = "pull_up", setT0 = 1.0, setT1 = 9.0).playWindow)
+    }
+
     @Test fun halfPullsDoNotCountAsWorking() {
         val res = ClipAnalysis.analyze(pullUps(listOf(415.0, 200.0, 415.0)), "pull_up")
         assertEquals(2, res.nWorking)

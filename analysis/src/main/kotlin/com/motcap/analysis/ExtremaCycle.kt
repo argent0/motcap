@@ -73,7 +73,7 @@ data class Trim(
     val nIgnored: Int,
     /** Start of the first working rep; null without working reps. */
     val setT0: Double?,
-    /** Peak of the last working rep (its lowering counts as dismount). */
+    /** Peak of the last working rep (its lowering counts as dismount); with holds, the end of that lowering. */
     val setT1: Double?,
 )
 
@@ -159,7 +159,9 @@ object ExtremaCycle {
             repeat(found.size) { gates += minFracReach * h.reachPx }
         }
         val (reps, trim) = trimByMin(raw, gates.minOrNull() ?: 0.0, "concentric.delta_y_up_px") { gates[it] }
-        return Periods(reps, trim, segments(trim, t), signal)
+        // The hold already leaves the drop out, so the set keeps its last lowering.
+        val set = trim.copy(setT1 = reps.lastOrNull { it.working }?.t1)
+        return Periods(reps, set, segments(set, t), signal)
     }
 
     /** Rises below this share of the way to the bar are the body settling or swaying, not a try. */

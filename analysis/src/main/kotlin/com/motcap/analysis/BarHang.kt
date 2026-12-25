@@ -32,6 +32,8 @@ data class Hang(
  * below the shoulders, so none of those count. Assumes the camera does not move.
  */
 object BarHang {
+    private const val LET_GO_FRAC_REACH = 1.1
+
     /** Null when it cannot be judged (no hand, shoulder or torso tracks); empty when nobody hangs. */
     fun find(tracks: PoseTracks, torsoPx: Double?, p: HangParams): List<Hang>? {
         val names = listOf(p.leftHand, p.rightHand, "left_shoulder", "right_shoulder")
@@ -62,7 +64,11 @@ object BarHang {
             val below = (a..b).map { drop[it] }.filter { it.isFinite() }.sorted()
             if (tracks.t[b] - tracks.t[a] < p.minHangS || below.isEmpty()) return@mapNotNull null
             val reach = below[((below.size - 1) * 0.9).toInt()]
-            if (reach >= p.minReachFracTorso * torsoPx) Hang(a, b, reach) else null
+            if (reach < p.minReachFracTorso * torsoPx) return@mapNotNull null
+            // Letting go drops the shoulders below the hang before the hands have left the bar.
+            var end = b
+            while (end > a && !(drop[end] <= LET_GO_FRAC_REACH * reach)) end--
+            Hang(a, end, reach)
         }
     }
 }
