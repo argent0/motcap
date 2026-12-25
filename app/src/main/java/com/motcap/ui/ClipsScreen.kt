@@ -67,11 +67,16 @@ private class DayRows(val day: Day, val label: String, val count: String, val ro
 /** Videos and photos by day, newest first, each with a thumbnail. Tap a video to play it, a photo to see it. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ClipsScreen(root: File, onOpen: (File) -> Unit, onBack: () -> Unit) {
+fun ClipsScreen(
+    root: File, onOpen: (File) -> Unit, onBack: () -> Unit,
+    /** Bumped when clips were added while the list is showing. */
+    version: Int = 0,
+    onImport: () -> Unit = {},
+) {
     var days by remember { mutableStateOf<List<DayRows>?>(null) }
     var sendDay by remember { mutableStateOf(false) }
     var receiver by remember { mutableStateOf(false) }
-    LaunchedEffect(root) {
+    LaunchedEffect(root, version) {
         days = withContext(Dispatchers.IO) {
             Recordings.byDay(Recordings.list(root)).map { d ->
                 DayRows(d, Recordings.dayLabel(d.date), Recordings.countLabel(d.captures), d.captures.map(::row))
@@ -88,6 +93,7 @@ fun ClipsScreen(root: File, onOpen: (File) -> Unit, onBack: () -> Unit) {
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Color.White) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Import videos…") }, onClick = { menu = false; onImport() })
                     if (com.motcap.upload.SendFeature.AVAILABLE) {
                         DropdownMenuItem(text = { Text("Send today's clips…") }, onClick = { menu = false; sendDay = true })
                         DropdownMenuItem(text = { Text("Receiver…") }, onClick = { menu = false; receiver = true })
@@ -221,7 +227,7 @@ private fun videoRow(c: Capture.Video, time: String): Entry {
     val sc = clip.sidecar
     val title = if (sc?.drill == com.motcap.capture.Drill.NONE) "Video" else ClipStore.drillLabel(sc) ?: "Video"
     val detail = listOfNotNull(
-        sc?.cameraView?.label, sc?.lens?.let { "${it.label.lowercase()} camera" },
+        sc?.cameraView?.label, if (sc?.imported == true) "imported" else sc?.lens?.let { "${it.label.lowercase()} camera" },
         sc?.durationS?.let { "%.1f s".format(it) },
         if (com.motcap.upload.SendFeature.isSent(clip)) "sent" else null,
     ).joinToString(" · ")

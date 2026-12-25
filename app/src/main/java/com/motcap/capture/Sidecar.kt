@@ -32,6 +32,8 @@ data class Sidecar(
     @SerialName("recipe_rev") val recipeRev: Int? = null,
     /** The drill picked when recording, kept when the exercise is changed afterwards. */
     @SerialName("drill_recorded") val drillRecorded: Drill? = null,
+    /** Brought in from the phone's gallery ([ClipImport]): lens, device and gravity are not the camera's. */
+    val imported: Boolean = false,
 ) {
     fun toJson(): String = json.encodeToString(serializer(), this)
 
