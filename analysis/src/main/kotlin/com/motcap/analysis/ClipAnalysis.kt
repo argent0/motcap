@@ -46,6 +46,19 @@ data class ClipResult(
         return if (playSet && a != null && b != null && b > a) PlayWindow(a, b) else null
     }
 
+    /**
+     * Degrees the elbow chart spans: the angles inside the set with a little room, so the mount
+     * and the dismount do not set the scale; 0–180 when there is no set.
+     */
+    fun elbowScale(): ClosedFloatingPointRange<Double> {
+        val w = playWindow; val e = elbow
+        val inSet = if (w == null || e == null) emptyList()
+            else e.t.indices.filter { e.t[it] in w.start..w.end }.mapNotNull { e.deg[it] }
+        if (inSet.isEmpty()) return 0.0..180.0
+        val room = maxOf(3.0, 0.05 * (inSet.max() - inSet.min()))
+        return (inSet.min() - room)..(inSet.max() + room)
+    }
+
     companion object {
         /** v4 counts pull-ups only while hanging from the bar; older files are recomputed. */
         const val SCHEMA = "motcap.results.v4"

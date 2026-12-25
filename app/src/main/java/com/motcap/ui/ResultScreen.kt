@@ -421,19 +421,21 @@ private fun Summary(res: ClipResult) {
 private fun AngleChart(res: ClipResult, tNow: Double, seek: (Double) -> Unit, modifier: Modifier) {
     val e = res.elbow ?: return
     val tEnd = e.t.lastOrNull()?.takeIf { it > 0 } ?: return
+    val scale = remember(res) { res.elbowScale() }
     Canvas(
         modifier
+            .clipToBounds() // outside the set the angle may leave the scale
             .background(Color(0xFF111111), RoundedCornerShape(6.dp))
             .pointerInput(tEnd) { detectTapGestures { o -> seek(o.x / size.width * tEnd) } },
     ) {
         fun x(t: Double) = (t / tEnd * size.width).toFloat()
-        fun y(deg: Double) = ((1 - deg / 180.0) * size.height).toFloat()
+        fun y(deg: Double) = ((scale.endInclusive - deg) / (scale.endInclusive - scale.start) * size.height).toFloat()
         for (r in res.reps) {
             val col = if (r.role == "working") WORKING else PREP
             drawRect(col.copy(alpha = 0.18f), Offset(x(r.t0), 0f), Size(x(r.t1) - x(r.t0), size.height))
         }
         for (deg in listOf(90.0, 180.0)) {
-            drawLine(Color(0xFF333333), Offset(0f, y(deg)), Offset(size.width, y(deg)), strokeWidth = 1f)
+            if (deg in scale) drawLine(Color(0xFF333333), Offset(0f, y(deg)), Offset(size.width, y(deg)), strokeWidth = 1f)
         }
         val path = Path()
         var pen = false

@@ -69,6 +69,16 @@ class BarHangTest {
         assertTrue("past the set plays on", !w.reachedEnd(w.end + 1, w.end + 1.02))
     }
 
+    @Test fun elbowChartScaleIgnoresMountAndDismount() {
+        val t = List(21) { it.toDouble() }
+        // 0° and 180° while walking in and dropping off; 60–170° in the set (5–15 s).
+        val deg = t.map { if (it < 5) 0.0 else if (it > 15) 180.0 else if (it.toInt() % 2 == 0) 60.0 else 170.0 }
+        val set = ClipResult(drill = "pull_up", setT0 = 5.0, setT1 = 15.0, playSet = true, elbow = AngleSeries("elbow", "left", t, deg))
+        assertEquals(54.5, set.elbowScale().start, 1e-9)
+        assertEquals(175.5, set.elbowScale().endInclusive, 1e-9)
+        assertEquals("no set: as before", 0.0..180.0, set.copy(playSet = false).elbowScale())
+    }
+
     @Test fun withoutASetTheWholeClipPlays() {
         assertNull(ClipAnalysis.analyze(FormFixtures.clip("20261221_181812").pose, "pull_up").playWindow)
         assertNull("push-ups play as before", ClipAnalysis.analyze(FormFixtures.clip("20261221_183506").pose, "push_up").playWindow)
