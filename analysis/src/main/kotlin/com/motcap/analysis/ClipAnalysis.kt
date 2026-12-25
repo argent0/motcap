@@ -39,8 +39,8 @@ data class ClipResult(
     fun toJson(): String = json.encodeToString(serializer(), this)
 
     companion object {
-        /** v3 (milestone 5) adds [walk], hip FE side-on only; older files are recomputed. */
-        const val SCHEMA = "motcap.results.v3"
+        /** v4 counts pull-ups only while hanging from the bar; older files are recomputed. */
+        const val SCHEMA = "motcap.results.v4"
         private val json = Json { encodeDefaults = true; explicitNulls = false; ignoreUnknownKeys = true }
         fun fromJson(text: String): ClipResult = json.decodeFromString(serializer(), text)
     }
@@ -192,6 +192,7 @@ object ClipAnalysis {
             nWorking = tr.nWorking, nPrep = tr.nPrep, nIgnored = tr.nIgnored,
             setT0 = tr.setT0?.let { r(it, 3) }, setT1 = tr.setT1?.let { r(it, 3) },
             reps = cards, elbow = elbow,
+            note = if (rep.hangs?.isEmpty() == true) "No hang from a bar found, so no pull-ups were counted" else null,
         )
     }
 

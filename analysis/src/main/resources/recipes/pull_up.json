@@ -49,6 +49,14 @@
         "to": "hang_after"
       }
     ],
+    "hang": {
+      "pair": ["left_wrist", "right_wrist"],
+      "tol_frac_torso": 0.25,
+      "min_hang_s": 1.5,
+      "max_gap_s": 0.4,
+      "min_reach_frac_torso": 0.4,
+      "min_frac_reach": 0.6
+    },
     "trim": {
       "working_gate": {
         "metric": "concentric.delta_y_up_px",

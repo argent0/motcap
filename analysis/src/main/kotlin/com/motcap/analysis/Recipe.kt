@@ -39,6 +39,11 @@ data class Recipe(
         )
     }
 
+    /** Bar-hang knobs, or null when reps need no hang (everything but pull-ups). */
+    fun hangParams(): HangParams? = events.hang?.let {
+        HangParams(it.pair[0], it.pair[1], it.tolFracTorso, it.minHangS, it.maxGapS, it.minReachFracTorso, it.minFracReach)
+    }
+
     /** Ring-circle knobs for [RingCircles.analyze] (`ring_period` recipes). */
     fun ringParams(): RingParams {
         val p = events.params
@@ -99,6 +104,7 @@ data class Recipe(
             }
             else -> fail("unsupported primary.kind: ${signal.primary.kind}")
         }
+        if (events.hang != null && events.hang.pair.size != 2) fail("events.hang.pair must have 2 names")
         val gate = events.trim?.workingGate
         if (gate?.minDeg == null && gate?.metric != null && gate.metric != "concentric.delta_y_up_px") {
             fail("working gate ${gate.metric} needs min_deg")
@@ -181,6 +187,19 @@ data class EventsSpec(
     val params: EventParamsSpec,
     @SerialName("motion_start") val motionStart: MotionStartSpec? = null,
     val trim: TrimSpec? = null,
+    /** motcap only (the desktop ignores it): count reps only while hanging from the bar. */
+    val hang: HangSpec? = null,
+)
+
+/** See [HangParams]. */
+@Serializable
+data class HangSpec(
+    val pair: List<String> = listOf("left_wrist", "right_wrist"),
+    @SerialName("tol_frac_torso") val tolFracTorso: Double = 0.25,
+    @SerialName("min_hang_s") val minHangS: Double = 1.5,
+    @SerialName("max_gap_s") val maxGapS: Double = 0.4,
+    @SerialName("min_reach_frac_torso") val minReachFracTorso: Double = 0.4,
+    @SerialName("min_frac_reach") val minFracReach: Double = 0.6,
 )
 
 @Serializable

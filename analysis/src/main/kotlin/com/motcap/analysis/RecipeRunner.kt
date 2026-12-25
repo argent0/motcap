@@ -12,6 +12,8 @@ class RepAnalysis(
     /** Torso length used for the px gate; null when not used (parity mode, or no hips). */
     val torsoPx: Double?,
     val periods: Periods,
+    /** Time spent hanging from the bar; null when the recipe does not ask or the hands are not tracked. */
+    val hangs: List<Hang>? = null,
 )
 
 /** Pose tracks → primary signal → reps, following the desktop `recipe_analysis` stem run. */
@@ -20,7 +22,8 @@ object RecipeRunner {
         /**
          * What the app uses: the primary is low-passed at the recipe's `lpf_hz` before reps
          * are found, and the px gate is `min_frac_torso` × torso length (falling back to
-         * `fallback_px` only when shoulders or hips are missing).
+         * `fallback_px` only when shoulders or hips are missing). A recipe with a `hang` block
+         * counts reps only while the hands hold the bar, gated on the way up to it ([BarHang]).
          */
         MOTCAP,
 
@@ -67,7 +70,12 @@ object RecipeRunner {
         val motcap = mode == Mode.MOTCAP
         val params = recipe.extremaParams().copy(smoothPrimary = motcap)
         val torso = if (motcap) Body.torsoPx(tracks) else null
-        val periods = ExtremaCycle.periods(primary, t, tracks.fps, params, landmarkY, torsoPx = torso)
-        return RepAnalysis(label, side, t, primary, torso, periods)
+        val hang = if (motcap) recipe.hangParams() else null
+        val hangs = hang?.let { BarHang.find(tracks, torso, it) }
+        val periods = ExtremaCycle.periods(
+            primary, t, tracks.fps, params, landmarkY, torsoPx = torso,
+            hangs = hangs, minFracReach = hang?.minFracReach ?: 0.6,
+        )
+        return RepAnalysis(label, side, t, primary, torso, periods, hangs)
     }
 }

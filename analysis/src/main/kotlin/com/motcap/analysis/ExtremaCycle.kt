@@ -103,6 +103,9 @@ object ExtremaCycle {
      * @param torsoPx torso length for the px gate (working = concentric rise ≥
      *   [ExtremaParams.workingMinFracTorso] × torso); null uses [ExtremaParams.workingFallbackPx],
      *   as the desktop recipe run always does.
+     * @param hangs when given, reps are looked for only inside these holds, each on its own, so
+     *   mounting and dismounting cannot make or distort one; working = concentric rise ≥
+     *   [minFracReach] × the hold's reach. Null looks at the whole clip.
      */
     fun periods(
         primary: DoubleArray,
@@ -111,11 +114,14 @@ object ExtremaCycle {
         params: ExtremaParams,
         landmarkY: DoubleArray? = null,
         torsoPx: Double? = null,
+        hangs: List<Hang>? = null,
+        minFracReach: Double = 0.6,
     ): Periods {
         require(t.size == primary.size) { "t length must match primary" }
         val y = landmarkY ?: DoubleArray(primary.size) { -primary[it] }
         require(y.size == primary.size) { "landmarkY length must match primary" }
         val signal = if (params.smoothPrimary) Butterworth.lpf(primary, params.lpfHz, fps) else primary
+        if (hangs != null) return inHangs(primary, y, t, fps, params, signal, hangs, minFracReach)
         val raw = detect(signal, y, t, fps, params)
         val (reps, trim) = if (params.workingMinDeg != null) {
             trimByMin(raw, params.workingMinDeg, params.workingGateMetric)
@@ -123,16 +129,48 @@ object ExtremaCycle {
             val dyMin = if (torsoPx != null && torsoPx > 1) params.workingMinFracTorso * torsoPx else params.workingFallbackPx
             trimByMin(raw, dyMin, "concentric.delta_y_up_px")
         }
+        return Periods(reps, trim, segments(trim, t), signal)
+    }
+
+    private fun segments(trim: Trim, t: DoubleArray): List<Segment> {
         val tEnd = if (t.isNotEmpty()) t.last() else 0.0
-        val segments = if (trim.setT0 != null && trim.setT1 != null) listOf(
+        return if (trim.setT0 != null && trim.setT1 != null) listOf(
             Segment("prep", 0.0, trim.setT0),
             Segment("working", trim.setT0, trim.setT1),
             Segment("dismount", trim.setT1, tEnd),
         ) else listOf(Segment("prep", 0.0, tEnd))
-        return Periods(reps, trim, segments, signal)
     }
 
-    private class RawRep(val i0: Int, val iHang: Int, val iPeak: Int, val i1: Int, val tHang: Double, val conc: Phase, val ecc: Phase)
+    /** Reps inside each hold only: the series is cut first, so filtering cannot blend in the jump or the drop. */
+    private fun inHangs(
+        primary: DoubleArray, y: DoubleArray, t: DoubleArray, fps: Double, params: ExtremaParams,
+        whole: DoubleArray, hangs: List<Hang>, minFracReach: Double,
+    ): Periods {
+        val signal = whole.copyOf()
+        val raw = ArrayList<RawRep>()
+        val gates = ArrayList<Double>()
+        for (h in hangs) {
+            val cut = primary.copyOfRange(h.i0, h.i1 + 1)
+            val s = if (params.smoothPrimary) Butterworth.lpf(cut, params.lpfHz, fps) else cut
+            s.copyInto(signal, h.i0)
+            val found = detect(s, y.copyOfRange(h.i0, h.i1 + 1), t.copyOfRange(h.i0, h.i1 + 1), fps, params)
+                .filter { it.conc.deltaYUpPx >= SWAY_FRAC_REACH * h.reachPx }
+            found.mapTo(raw) { it.shift(h.i0) }
+            repeat(found.size) { gates += minFracReach * h.reachPx }
+        }
+        val (reps, trim) = trimByMin(raw, gates.minOrNull() ?: 0.0, "concentric.delta_y_up_px") { gates[it] }
+        return Periods(reps, trim, segments(trim, t), signal)
+    }
+
+    /** Rises below this share of the way to the bar are the body settling or swaying, not a try. */
+    private const val SWAY_FRAC_REACH = 0.2
+
+    private class RawRep(val i0: Int, val iHang: Int, val iPeak: Int, val i1: Int, val tHang: Double, val conc: Phase, val ecc: Phase) {
+        fun shift(k: Int) = RawRep(
+            i0 + k, iHang + k, iPeak + k, i1 + k, tHang,
+            conc.copy(i0 = conc.i0 + k, i1 = conc.i1 + k), ecc.copy(i0 = ecc.i0 + k, i1 = ecc.i1 + k),
+        )
+    }
 
     private fun detect(prim: DoubleArray, landmarkY: DoubleArray, t: DoubleArray, fps: Double, p: ExtremaParams): List<RawRep> {
         val n = prim.size
@@ -216,14 +254,18 @@ object ExtremaCycle {
      * [metric] reaches [threshold] are working; reps before the first are prep; non-working
      * reps after it are ignored; the last working rep's lowering is dropped as dismount.
      */
-    private fun trimByMin(raw: List<RawRep>, threshold: Double, metric: String): Pair<List<Rep>, Trim> {
+    private fun trimByMin(
+        raw: List<RawRep>, threshold: Double, metric: String,
+        /** Gate for the rep at this index, when holds have their own. */
+        gate: (Int) -> Double = { threshold },
+    ): Pair<List<Rep>, Trim> {
         val value: (RawRep) -> Double = when (metric) {
             "concentric.delta_primary" -> { r -> r.conc.deltaPrimary }
             "eccentric.delta_primary" -> { r -> r.ecc.deltaPrimary }
             "concentric.delta_y_up_px" -> { r -> r.conc.deltaYUpPx }
             else -> throw AnalysisError("unsupported working gate metric: $metric")
         }
-        val passes = raw.map { val v = value(it); !v.isNaN() && v >= threshold }
+        val passes = raw.mapIndexed { i, r -> val v = value(r); !v.isNaN() && v >= gate(i) }
         val first = passes.indexOf(true)
         val last = passes.lastIndexOf(true)
         val reps = raw.mapIndexed { i, r ->

@@ -43,7 +43,7 @@ class PoseFileTest {
     }
 
     @Test fun builtInRecipesRunOnBlazePoseTracks() {
-        // A synthetic pull-up on BlazePose names: 3 reps of 300 px, torso 330 px.
+        // A synthetic pull-up on BlazePose names: 3 reps of 300 px, torso 330 px, hands on a bar 400 px above the shoulders.
         val fps = 15.0
         val n = (16 * fps).toInt()
         val frames = List(n) { i ->
@@ -53,6 +53,7 @@ class PoseFileTest {
             fun put(name: String, x: Float, y: Float) { val j = names.indexOf(name); xy[3 * j] = x; xy[3 * j + 1] = y }
             put("left_shoulder", 500f, 900f - lift); put("right_shoulder", 600f, 900f - lift)
             put("left_hip", 520f, 1230f - lift); put("right_hip", 580f, 1230f - lift)
+            put("left_wrist", 450f, 500f); put("right_wrist", 650f, 500f)
             PoseFrame(t, xy)
         }
         val tracks = PoseFile(model = "m", delegate = "cpu", width = 1080, height = 1920, rotationDegrees = 0, sampleFps = fps, landmarkNames = names, frames = frames).toTracks()
