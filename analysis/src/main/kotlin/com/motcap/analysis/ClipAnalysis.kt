@@ -47,6 +47,12 @@ data class ClipResult(
     }
 
     /**
+     * Draw a bent elbow at the top of the chart, so the line rises when the body does: in a
+     * pull-up the elbow is most bent at the top, in a push-up at the bottom.
+     */
+    val elbowBentUp: Boolean get() = recipe == "pull_up"
+
+    /**
      * Degrees the elbow chart spans: the angles inside the set with a little room, so the mount
      * and the dismount do not set the scale; 0–180 when there is no set.
      */

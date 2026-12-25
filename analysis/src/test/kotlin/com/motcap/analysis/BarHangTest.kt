@@ -79,6 +79,11 @@ class BarHangTest {
         assertEquals("no set: as before", 0.0..180.0, set.copy(playSet = false).elbowScale())
     }
 
+    @Test fun chartRisesWithTheBody() {
+        assertTrue(ClipAnalysis.analyze(pullUps(List(3) { 415.0 }), "pull_up").elbowBentUp)
+        assertTrue(!ClipAnalysis.analyze(FormFixtures.clip("20261221_183506").pose, "push_up").elbowBentUp)
+    }
+
     @Test fun withoutASetTheWholeClipPlays() {
         assertNull(ClipAnalysis.analyze(FormFixtures.clip("20261221_181812").pose, "pull_up").playWindow)
         assertNull("push-ups play as before", ClipAnalysis.analyze(FormFixtures.clip("20261221_183506").pose, "push_up").playWindow)

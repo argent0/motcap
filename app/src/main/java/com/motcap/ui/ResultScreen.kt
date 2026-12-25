@@ -411,7 +411,7 @@ private fun Summary(res: ClipResult) {
     if (res.recipe != null) res.elbow?.let {
         val tracked = it.deg.count { d -> d != null }
         Text(
-            "Elbow angle, ${it.side} arm (tracked in $tracked of ${it.deg.size} frames). Tap the chart or a rep to jump there.",
+            "Elbow angle, ${it.side} arm${if (res.elbowBentUp) ", bent at the top" else ""} (tracked in $tracked of ${it.deg.size} frames). Tap the chart or a rep to jump there.",
             color = Color.Gray, fontSize = 12.sp,
         )
     }
@@ -429,7 +429,10 @@ private fun AngleChart(res: ClipResult, tNow: Double, seek: (Double) -> Unit, mo
             .pointerInput(tEnd) { detectTapGestures { o -> seek(o.x / size.width * tEnd) } },
     ) {
         fun x(t: Double) = (t / tEnd * size.width).toFloat()
-        fun y(deg: Double) = ((scale.endInclusive - deg) / (scale.endInclusive - scale.start) * size.height).toFloat()
+        fun y(deg: Double): Float {
+            val bent = (scale.endInclusive - deg) / (scale.endInclusive - scale.start) // 0 straight, 1 bent
+            return ((if (res.elbowBentUp) 1 - bent else bent) * size.height).toFloat()
+        }
         for (r in res.reps) {
             val col = if (r.role == "working") WORKING else PREP
             drawRect(col.copy(alpha = 0.18f), Offset(x(r.t0), 0f), Size(x(r.t1) - x(r.t0), size.height))
