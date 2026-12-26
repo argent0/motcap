@@ -159,6 +159,14 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
     }
     val seek: (Double) -> Unit = { t -> player.seekTo((t * 1000).toLong().coerceAtLeast(0)) }
 
+    // Results made elsewhere, fetched from the receiver when asked (developer build).
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val fetched = com.motcap.upload.ResultsFeature.rememberState(clip)
+    // A set found on the phone already says where to start; without one, start at the first fetched rep.
+    LaunchedEffect(player, loaded, fetched.start) {
+        if (loaded && result?.playWindow == null) fetched.start?.let { player.seekTo(((it - 0.5) * 1000).toLong().coerceAtLeast(0)) }
+    }
+
     // Share: video only, or re-encoded with the skeleton burned in.
     var askShare by remember { mutableStateOf(false) }
     var askSend by remember { mutableStateOf(false) }
@@ -261,6 +269,9 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
                     if (com.motcap.upload.SendFeature.AVAILABLE) androidx.compose.material3.DropdownMenuItem(
                         text = { Text("Send to receiver…") }, onClick = { menu = false; askSend = true },
                     )
+                    if (com.motcap.upload.ResultsFeature.AVAILABLE) androidx.compose.material3.DropdownMenuItem(
+                        text = { Text("Get results from receiver") }, onClick = { menu = false; fetched.fetch(context, scope) },
+                    )
                 }
             }
         }
@@ -280,7 +291,8 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
                         }
                     },
                 )
-                if (p != null) SkeletonOverlay(
+                if (fetched.visible) com.motcap.upload.ResultsFeature.Overlay(fetched, tNow, Modifier.fillMaxSize().clipToBounds())
+                else if (p != null) SkeletonOverlay(
                     p, tNow, trail = result?.walk != null, Modifier.fillMaxSize().clipToBounds(),
                     circles = result?.ring?.circles?.map { it.t0 to it.t1 }.orEmpty(),
                 )
@@ -305,7 +317,9 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
                     ) { Text("Send") }
                 }
             }
+            com.motcap.upload.ResultsFeature.Panel(fetched, clip, tNow, seek)
             when {
+                fetched.visible -> {}
                 !loaded -> Text("Loading…", color = Color.LightGray)
                 captureOnly && p == null && !analysing -> {
                     Text("Captured without analysis.", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,

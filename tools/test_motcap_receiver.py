@@ -118,6 +118,22 @@ class ReceiverTest(unittest.TestCase):
         self.assertEqual(self.call("GET", "/recipes/nope.form.json")[0], 404)
         self.assertEqual(self.call("GET", "/recipes/..%2Fphones.form.json")[0], 404)
 
+    def test_results_are_served_to_known_phones_only(self):
+        p = self.phones()
+        p.add("a53", KEY)
+        folder = self.root / "results/20261216_173742"
+        folder.mkdir(parents=True)
+        (folder / "overlay.json").write_text('{"clip": "20261216_173742"}')
+        (folder / "numbers.json").write_text("{}")
+        self.start(p)
+        url = "/results/20261216_173742/overlay.json"
+        self.assertEqual(self.call("GET", url), (200, b'{"clip": "20261216_173742"}'))
+        self.assertEqual(self.call("GET", url, key=OTHER)[0], 401)
+        self.assertEqual(self.call("GET", url, key=None)[0], 401)
+        self.assertEqual(self.call("GET", "/results/20261216_173743/overlay.json")[0], 404)
+        self.assertEqual(self.call("GET", "/results/20261216_173742/numbers.json")[0], 404)
+        self.assertEqual(self.call("GET", "/results/../.receiver/phones.json")[0], 404)
+
 
 if __name__ == "__main__":
     unittest.main()

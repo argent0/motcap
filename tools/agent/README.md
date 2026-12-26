@@ -27,6 +27,14 @@ How an exercise motcap doesn't know becomes one it checks on the phone, offline.
 always-on server (install and pairing steps are at the top of the file); it only stores clips.
 The watcher is not enabled anywhere, so no analysis starts by itself.
 
+## Results back on the phone
+
+A clip's analysis folder (`<stem>/` with `path.jpg` and `numbers.json`) goes to the server with
+`tools/add_results.sh <folder>`. `tools/results_page.py` shows it on a page for the browser
+(Tailscale only, no password; `systemd/motcap-results.service`). For motcap itself, first make
+`overlay.json` in the folder with `tools/clip_overlay.py`; the receiver gives it to paired phones,
+and *Get results* on the clip draws the path over the video with its numbers (developer build).
+
 ## Form recipe format (`<id>.form.json`, schema `motcap.form_recipe.v1`)
 
 Engine: `analysis/src/main/kotlin/com/motcap/analysis/FormEngine.kt` (the format is documented

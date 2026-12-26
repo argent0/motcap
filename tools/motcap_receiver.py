@@ -24,6 +24,8 @@ Protocol (plain HTTP; Tailscale encrypts the link):
          header X-Content-SHA256: hex digest of the body (checked before the file is kept)
     GET  /recipes                      -> {"recipes": [{"id", "name", "rev", "sha256"}]}
     GET  /recipes/<id>.form.json       -> the recipe file
+    GET  /results/<stem>/overlay.json  -> <results dir>/<stem>/overlay.json: a clip's analysis to
+         draw on the phone (tools/clip_overlay.py makes it); 404 until there is one
 
 An inbox clip is complete when its sidecar (<stem>.json, sent last) arrives: the receiver then
 writes <dir>/inbox/<stem>/READY, which tools/agent/inbox_watch.py looks for.
@@ -51,6 +53,7 @@ NAME = r"(?P<name>(?P<stem>\d{8}_\d{6}(?:_\d+)?)(?:\.mp4|\.json|\.pose\.json|\.r
 CLIP_RE = re.compile(r"^/clips/(?P<date>\d{4}-\d{2}-\d{2})/" + NAME + "$")
 INBOX_RE = re.compile(r"^/inbox/(?P<dir>\d{8}_\d{6}(?:_\d+)?)/" + NAME + "$")
 RECIPE_RE = re.compile(r"^/recipes/(?P<id>[a-z][a-z0-9_]{0,63})\.form\.json$")
+RESULT_RE = re.compile(r"^/results/(?P<stem>\d{8}_\d{6}(?:_\d+)?)/overlay\.json$")
 KEY_RE = re.compile(r"^[0-9a-f]{32,128}$")
 PHONE_RE = re.compile(r"^[A-Za-z0-9 ._-]{1,40}$")
 MAX_BYTES = 4 * 1024**3
@@ -117,6 +120,7 @@ class Phones:
 class Handler(BaseHTTPRequestHandler):
     root: Path = Path()
     recipes: Path = Path()
+    results: Path = Path()
     phones: Phones | None = None  # None: no keys needed
     server_version = f"motcap-receiver/{VERSION}"
 
@@ -173,6 +177,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._reply(200, f.read_bytes())
             else:
                 self._reply(404, {"error": "no such recipe"})
+            return
+        m = RESULT_RE.match(self.path)
+        if m:
+            if self._phone() is None:
+                return
+            f = self.results / m["stem"] / "overlay.json"
+            if f.is_file():
+                self._reply(200, f.read_bytes())
+            else:
+                self._reply(404, {"error": "no results for this clip yet"})
             return
         self._reply(404, {"error": "not found"})
 
@@ -270,9 +284,11 @@ def tailscale_ipv4() -> str:
     return addr
 
 
-def make_server(root: Path, host: str, port: int, phones: Phones | None, recipes: Path | None = None) -> ThreadingHTTPServer:
+def make_server(root: Path, host: str, port: int, phones: Phones | None, recipes: Path | None = None,
+                results: Path | None = None) -> ThreadingHTTPServer:
     handler = type("BoundHandler", (Handler,), {
         "root": root, "recipes": recipes or root / "recipes", "phones": phones,
+        "results": results or root / "results",
     })
     return ThreadingHTTPServer((host, port), handler)
 
@@ -283,6 +299,8 @@ def main() -> None:
     ap.add_argument("--dir", type=Path, default=Path(os.environ.get("MOTCAP_DIR", Path.home() / "motcap")),
                     help="data folder (default $MOTCAP_DIR or ~/motcap)")
     ap.add_argument("--recipes", type=Path, help="form recipes to serve (default <dir>/recipes)")
+    ap.add_argument("--results", type=Path, default=Path.home() / "motcap-results",
+                    help="analysed clips to serve (default ~/motcap-results)")
     where = ap.add_mutually_exclusive_group()
     where.add_argument("--tailscale", action="store_true", help="listen only on this machine's Tailscale address")
     where.add_argument("--host", default="0.0.0.0", help="address to listen on (default every interface)")
@@ -313,7 +331,8 @@ def main() -> None:
     root.mkdir(parents=True, exist_ok=True)
     host = tailscale_ipv4() if args.tailscale else args.host
     recipes = args.recipes.expanduser().resolve() if args.recipes else root / "recipes"
-    httpd = make_server(root, host, args.port, None if args.no_auth else phones, recipes)
+    httpd = make_server(root, host, args.port, None if args.no_auth else phones, recipes,
+                        args.results.expanduser().resolve())
     print(f"motcap receiver: saving to {root}, inbox {root / 'inbox'}, recipes from {recipes}")
     if args.tailscale:
         print(f"in the app's Send dialog, use  {socket.gethostname()}:{args.port}  (or {host}:{args.port})")

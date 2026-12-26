@@ -10,7 +10,8 @@ import java.io.File
 class UserBuildTest {
     @Test fun sendIsLeftOut() {
         assertFalse(SendFeature.AVAILABLE)
-        for (cls in listOf("com.motcap.upload.ClipUpload", "com.motcap.upload.UploadWorker", "com.motcap.ui.ReceiverDialogKt")) {
+        assertFalse(ResultsFeature.AVAILABLE)
+        for (cls in listOf("com.motcap.upload.ClipUpload", "com.motcap.upload.UploadWorker", "com.motcap.upload.ClipOverlay", "com.motcap.ui.ReceiverDialogKt")) {
             assertTrue("$cls is in the user build", runCatching { Class.forName(cls) }.isFailure)
         }
     }
