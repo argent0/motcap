@@ -1,17 +1,27 @@
 package com.motcap.upload
 
 import android.content.Context
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.motcap.analysis.ClipPath
 import com.motcap.diag.FieldLog
 import com.motcap.results.Clip
-import com.motcap.ui.OverlayPanel
-import com.motcap.ui.PathOverlay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -23,15 +33,11 @@ object ResultsFeature {
     const val AVAILABLE = true
 
     class State(private val clip: Clip) {
-        var overlay by mutableStateOf<ClipOverlay?>(null)
-        var show by mutableStateOf(true)
+        var overlay by mutableStateOf<ClipPath?>(null)
+        /** Goes up with every successful fetch. */
+        var fetches by mutableStateOf(0)
         var busy by mutableStateOf(false)
         var problem by mutableStateOf<String?>(null)
-
-        /** The fetched path is on the video, in place of the skeleton. */
-        val visible: Boolean get() = overlay != null && show
-        /** Where the first rep starts, seconds. */
-        val start: Double? get() = overlay?.legs?.first()?.t0
 
         fun fetch(context: Context, scope: CoroutineScope) {
             if (busy) return
@@ -41,7 +47,7 @@ object ResultsFeature {
             scope.launch {
                 try {
                     overlay = withContext(Dispatchers.IO) { ClipOverlay.fetch(base, clip.video) { ClipUpload.authorize(it, context) } }
-                    show = true
+                    fetches++
                     FieldLog.i("results", "fetched ${clip.stem} from $base: ${overlay?.legs?.size} legs")
                 } catch (e: IOException) {
                     problem = e.message ?: e.javaClass.simpleName
@@ -59,11 +65,17 @@ object ResultsFeature {
         return s
     }
 
-    /** The path over the video. */
-    @Composable fun Overlay(state: State, tNow: Double, modifier: Modifier) {
-        state.overlay?.let { PathOverlay(it, tNow, modifier) }
+    /** "Get results" on a sent clip that has none yet, and how the fetch goes. */
+    @Composable fun Panel(state: State, clip: Clip) {
+        if (!state.busy && state.problem == null && (state.overlay != null || !SendFeature.isSent(clip))) return
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (state.busy) "Getting the results…" else state.problem ?: "Sent. Get the results when they are ready.",
+                color = if (state.problem != null && !state.busy) Color(0xFFFF8A80) else Color.LightGray, fontSize = 13.sp, modifier = Modifier.weight(1f),
+            )
+            OutlinedButton(enabled = !state.busy, onClick = { state.fetch(context, scope) }) { Text("Get results") }
+        }
     }
-
-    /** "Get results" on a sent clip, then the numbers. True in [State.visible] means it takes the results' place. */
-    @Composable fun Panel(state: State, clip: Clip, tNow: Double, seek: (Double) -> Unit) = OverlayPanel(state, SendFeature.isSent(clip), tNow, seek)
 }

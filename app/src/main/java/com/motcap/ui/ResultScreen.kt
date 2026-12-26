@@ -162,9 +162,25 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
     // Results made elsewhere, fetched from the receiver when asked (developer build).
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val fetched = com.motcap.upload.ResultsFeature.rememberState(clip)
-    // A set found on the phone already says where to start; without one, start at the first fetched rep.
-    LaunchedEffect(player, loaded, fetched.start) {
-        if (loaded && result?.playWindow == null) fetched.start?.let { player.seekTo(((it - 0.5) * 1000).toLong().coerceAtLeast(0)) }
+    val measured = result?.path
+    val side = clip.sidecar?.cameraView == com.motcap.capture.CameraView.SIDE
+    // Until one is picked: fetched results, then the phone's own path, which says most from the side.
+    var picked by remember(video) { mutableStateOf<Layer?>(null) }
+    LaunchedEffect(fetched.fetches) { if (fetched.fetches > 0) picked = Layer.RECEIVER }
+    val layers = listOfNotNull(Layer.SKELETON, Layer.PHONE.takeIf { measured != null }, Layer.RECEIVER.takeIf { fetched.overlay != null })
+    val layer = picked?.takeIf { it in layers } ?: when {
+        fetched.overlay != null -> Layer.RECEIVER
+        measured != null && side -> Layer.PHONE
+        else -> Layer.SKELETON
+    }
+    val shownPath = when (layer) { Layer.SKELETON -> null; Layer.PHONE -> measured; Layer.RECEIVER -> fetched.overlay }
+    // A set found on the phone already says where to start; without one, start at the path's first rep, once.
+    val pathStart = (fetched.overlay ?: measured)?.legs?.first()?.t0
+    var started by remember(video) { mutableStateOf(false) }
+    LaunchedEffect(player, loaded, pathStart) {
+        if (!loaded || started || pathStart == null) return@LaunchedEffect
+        started = true
+        if (result?.playWindow == null) player.seekTo(((pathStart - 0.5) * 1000).toLong().coerceAtLeast(0))
     }
 
     // Share: video only, or re-encoded with the skeleton burned in.
@@ -291,7 +307,7 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
                         }
                     },
                 )
-                if (fetched.visible) com.motcap.upload.ResultsFeature.Overlay(fetched, tNow, Modifier.fillMaxSize().clipToBounds())
+                if (shownPath != null) PathOverlay(shownPath, tNow, Modifier.fillMaxSize().clipToBounds())
                 else if (p != null) SkeletonOverlay(
                     p, tNow, trail = result?.walk != null, Modifier.fillMaxSize().clipToBounds(),
                     circles = result?.ring?.circles?.map { it.t0 to it.t1 }.orEmpty(),
@@ -317,9 +333,10 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
                     ) { Text("Send") }
                 }
             }
-            com.motcap.upload.ResultsFeature.Panel(fetched, clip, tNow, seek)
+            com.motcap.upload.ResultsFeature.Panel(fetched, clip)
+            LayerPicker(layers, layer) { picked = it }
             when {
-                fetched.visible -> {}
+                shownPath != null -> PathNumbers(shownPath, side, tNow, seek)
                 !loaded -> Text("Loading…", color = Color.LightGray)
                 captureOnly && p == null && !analysing -> {
                     Text("Captured without analysis.", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,

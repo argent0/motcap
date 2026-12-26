@@ -35,6 +35,8 @@ data class ClipResult(
     val ring: RingMetrics? = null,
     /** Form checks per rep (pike push-ups, ring leg raises); null for other drills. [nWorking] is the rep count. */
     val form: FormMetrics? = null,
+    /** Path of the body against a straight line, per part of a rep ([BodyPath]); null when none was found. */
+    val path: ClipPath? = null,
     /** Why something is missing (no recipe, too little pose, an analysis error). */
     val note: String? = null,
 ) {
@@ -66,8 +68,8 @@ data class ClipResult(
     }
 
     companion object {
-        /** v4 counts pull-ups only while hanging from the bar; older files are recomputed. */
-        const val SCHEMA = "motcap.results.v4"
+        /** v5 adds [path] and counts pull-ups with a hidden hand; older files are recomputed. */
+        const val SCHEMA = "motcap.results.v5"
         private val json = Json { encodeDefaults = true; explicitNulls = false; ignoreUnknownKeys = true }
         fun fromJson(text: String): ClipResult = json.decodeFromString(serializer(), text)
     }
@@ -114,6 +116,9 @@ object ClipAnalysis {
     /** Recipe per drill; drills not listed get pose and elbow angles only. */
     val RECIPE_FOR_DRILL = mapOf("pull_up" to "pull_up", "push_up" to "push_up", "ring_circles" to "ring_circles")
 
+    /** Drills whose clips get [ClipResult.path], when the body goes up and down over a still hand. */
+    val PATH_DRILLS = setOf("pull_up", NEW_EXERCISE)
+
     const val WALK_DRILL = "tango_walk"
 
     /** Form-first drills: analysed in code, results in [ClipResult.form]. */
@@ -136,6 +141,13 @@ object ClipAnalysis {
         pose: PoseFile, drill: String, view: String = "toward", cameraDown: DoubleArray? = null,
         /** With [RECIPE_DRILL]: the recipe, or null when the phone no longer has it ([recipeId] names it). */
         formRecipe: FormRecipe? = null, recipeId: String? = null,
+    ): ClipResult {
+        val res = measure(pose, drill, view, cameraDown, formRecipe, recipeId)
+        return if (drill in PATH_DRILLS) res.copy(path = runCatching { BodyPath.analyze(pose) }.getOrNull()) else res
+    }
+
+    private fun measure(
+        pose: PoseFile, drill: String, view: String, cameraDown: DoubleArray?, formRecipe: FormRecipe?, recipeId: String?,
     ): ClipResult {
         val tracks = pose.toTracks()
         val withPose = pose.frames.count { it.xy != null }
@@ -206,7 +218,11 @@ object ClipAnalysis {
             )
         }
         val rep = try {
-            RecipeRunner.run(recipe, tracks)
+            val both = RecipeRunner.run(recipe, tracks)
+            // From the side the far hand is hidden and its guessed place jumps about, which looks like
+            // letting go of the bar. When that leaves no reps, go by the hand the camera sees.
+            if (both.hangs == null || both.periods.nWorking > 0) both
+            else RecipeRunner.run(recipe, seenHandOnly(pose, tracks)).takeIf { it.periods.nWorking > 0 } ?: both
         } catch (e: Exception) {
             return ClipResult(drill = drill, recipe = recipeId, elbow = elbow, note = "Rep analysis failed: ${e.message}")
         }
@@ -232,6 +248,16 @@ object ClipAnalysis {
             reps = cards, elbow = elbow,
             note = if (rep.hangs?.isEmpty() == true) "No hang from a bar found, so no pull-ups were counted" else null,
         )
+    }
+
+    /** The better-seen wrist standing in for both. */
+    private fun seenHandOnly(pose: PoseFile, tracks: PoseTracks): PoseTracks {
+        val wrists = listOf("left_wrist", "right_wrist")
+        val seen = wrists.maxBy { w ->
+            val j = pose.landmarkNames.indexOf(w)
+            Num.median(pose.frames.mapNotNull { it.xy?.get(3 * j + 2)?.toDouble() }.toDoubleArray())
+        }
+        return PoseTracks(tracks.t, tracks.fps, tracks.landmarks + wrists.associateWith { tracks[seen] })
     }
 
     private fun rangeOf(x: DoubleArray, i0: Int, i1: Int): Pair<Double?, Double?> {
