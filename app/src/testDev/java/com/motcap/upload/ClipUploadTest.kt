@@ -1,5 +1,6 @@
 package com.motcap.upload
 
+import androidx.work.NetworkType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -22,6 +23,11 @@ class ClipUploadTest {
     @Test fun tailscaleHostNamesAreAddresses() {
         assertEquals("http://homeserver:8765", ClipUpload.baseUrl("homeserver"))
         assertEquals("http://100.64.0.1:8765", ClipUpload.baseUrl("100.64.0.1"))
+    }
+
+    @Test fun mobileDataSwitchPicksTheNetwork() {
+        assertEquals(NetworkType.CONNECTED, ClipUpload.networkFor(onMobile = true))
+        assertEquals(NetworkType.UNMETERED, ClipUpload.networkFor(onMobile = false))
     }
 
     @Test fun pingTellsWhetherThePhoneIsPaired() {

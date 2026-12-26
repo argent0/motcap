@@ -5,7 +5,7 @@ How an exercise motcap doesn't know becomes one it checks on the phone, offline.
 1. **Phone.** Pick *New exercise* in the camera's drill row (no name needed) and record. Nothing
    is sent on its own: when the skeleton is done, tap **Send** on the clip (results screen or
    the clip list) and video, sidecar and skeleton go over Tailscale to the receiver's inbox
-   (mobile data allowed for New clips you send; switch in Clips › Receiver).
+   (mobile data allowed for any clip you send; switch in Clips › Receiver).
    The receiver address is set once in Clips › Receiver, e.g. `homeserver` (a Tailscale name) or an IP address.
 2. **Receiver** (`tools/motcap_receiver.py --tailscale`, on the home server). Only paired phones
    get in (pair once with `--pair NAME`, then *Check* on the phone). New clips land in

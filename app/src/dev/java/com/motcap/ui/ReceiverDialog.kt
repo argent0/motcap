@@ -34,7 +34,7 @@ import java.io.IOException
 
 /**
  * The receiver this phone sends to (a host name, a Tailscale name or an
- * address; none is built in), whether it knows this phone, New exercise clips over mobile data, and fetching
+ * address; none is built in), whether it knows this phone, sending over mobile data, and fetching
  * its form recipes.
  */
 @Composable
@@ -42,7 +42,7 @@ fun ReceiverDialog(onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var server by remember { mutableStateOf(ClipUpload.server(context)) }
-    var mobile by remember { mutableStateOf(ClipUpload.newOnMobile(context)) }
+    var mobile by remember { mutableStateOf(ClipUpload.sendOnMobile(context)) }
     var busy by remember { mutableStateOf(false) }
     var line by remember { mutableStateOf<Pair<String, Color>?>(null) }
     val key = remember { ClipUpload.phoneKey(context) }
@@ -85,8 +85,8 @@ fun ReceiverDialog(onClose: () -> Unit) {
                 Text("This phone's key ends …${key.takeLast(8)}; pair it with --pair NAME on the receiver, then Check.",
                     color = Color.Gray, fontSize = 12.sp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("New exercise clips you send may use mobile data", modifier = Modifier.weight(1f))
-                    Switch(checked = mobile, onCheckedChange = { mobile = it; ClipUpload.setNewOnMobile(context, it) })
+                    Text("Clips you send may use mobile data", modifier = Modifier.weight(1f))
+                    Switch(checked = mobile, onCheckedChange = { mobile = it; ClipUpload.setSendOnMobile(context, it) })
                 }
                 Text("${RecipeStore.all().size} form recipes on this phone", color = Color.Gray, fontSize = 12.sp)
                 line?.let { (t, c) -> Spacer(Modifier.height(6.dp)); Text(t, color = c) }

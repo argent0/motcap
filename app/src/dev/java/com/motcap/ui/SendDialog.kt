@@ -31,7 +31,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Send a clip to the desktop receiver for further analysis: the receiver's address (kept
- * between uses), a reachability check, then a background job that waits for Wi-Fi.
+ * between uses), a reachability check, then a background job that waits for a network
+ * (Wi-Fi only, when mobile data is switched off in Clips › Receiver).
  */
 @Composable
 fun SendDialog(clip: Clip, onClose: () -> Unit) {
@@ -42,6 +43,8 @@ fun SendDialog(clip: Clip, onClose: () -> Unit) {
     var problem by remember { mutableStateOf<String?>(null) }
     val work by remember(clip) { ClipUpload.work(context, clip) }.collectAsState(initial = null)
     val sent = remember(clip, work?.state) { ClipUpload.sentInfo(clip) }
+    val onMobile = remember { ClipUpload.sendOnMobile(context) }
+    val mb = remember(clip) { ClipUpload.filesFor(clip).sumOf { it.length() } / 1e6 }
     val running = work?.state in setOf(WorkInfo.State.ENQUEUED, WorkInfo.State.RUNNING, WorkInfo.State.BLOCKED)
 
     fun queue() {
@@ -56,7 +59,8 @@ fun SendDialog(clip: Clip, onClose: () -> Unit) {
         text = {
             Column {
                 Text("Sends the video, its sidecar and the pose to the motcap receiver on your desktop " +
-                    "(tools/motcap_receiver.py). Waits for Wi-Fi.")
+                    "(tools/motcap_receiver.py): %.0f MB. ".format(mb) +
+                    if (onMobile) "May use mobile data." else "Waits for Wi-Fi.")
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     value = server,
@@ -74,7 +78,7 @@ fun SendDialog(clip: Clip, onClose: () -> Unit) {
                     w?.state == WorkInfo.State.RUNNING ->
                         "Sending… ${(w.progress.getFloat(UploadWorker.KEY_PROGRESS, 0f) * 100).toInt()}%" to Color.Gray
                     w?.state == WorkInfo.State.ENQUEUED && w.runAttemptCount > 0 -> "Couldn't reach the receiver; will retry" to Color(0xFFF57C00)
-                    w?.state == WorkInfo.State.ENQUEUED -> "Queued; waiting for Wi-Fi" to Color.Gray
+                    w?.state == WorkInfo.State.ENQUEUED -> (if (onMobile) "Queued; waiting for a network" else "Queued; waiting for Wi-Fi") to Color.Gray
                     w?.state == WorkInfo.State.FAILED -> "Failed: ${w.outputData.getString(UploadWorker.KEY_ERROR) ?: "unknown"}" to Color(0xFFD32F2F)
                     sent != null -> "Sent ${sent.at.take(16).replace('T', ' ')} UTC to ${sent.server}" to Color(0xFF2E7D32)
                     else -> "Not sent yet" to Color.Gray

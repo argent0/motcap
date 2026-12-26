@@ -14,7 +14,7 @@ object SendFeature {
     fun isSent(clip: Clip): Boolean = ClipUpload.sentFile(clip).exists()
     @Composable fun Dialog(clip: Clip, onClose: () -> Unit) = SendDialog(clip, onClose)
     @Composable fun ManyDialog(day: String, clips: List<Clip>, onClose: () -> Unit) = SendManyDialog(day, clips, onClose)
-    /** Receiver address, pairing check, mobile data for New clips, recipe updates. */
+    /** Receiver address, pairing check, mobile data for sends, recipe updates. */
     @Composable fun SettingsDialog(onClose: () -> Unit) = ReceiverDialog(onClose)
 
     /** A receiver address is set. Clips are only ever sent when Send is tapped, never on their own. */

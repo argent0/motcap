@@ -33,7 +33,7 @@ import java.util.concurrent.TimeUnit
 /**
  * Sends a clip (video, sidecar, pose and results) to the motcap receiver on the desktop
  * (`tools/motcap_receiver.py`), reached on the home Wi-Fi or over Tailscale. One WorkManager
- * job per clip; it waits for Wi-Fi (or any network, for New exercise clips when allowed) and
+ * job per clip; it waits for a network (Wi-Fi only, when mobile data is switched off) and
  * retries with backoff. A `<stem>.sent.json` marker records a finished send.
  *
  * Every request carries this phone's key (made once, kept in the app's preferences); the
@@ -44,7 +44,7 @@ object ClipUpload {
     private const val KEY_SERVER = "server"
     private const val DEFAULT_PORT = 8765
     private const val KEY_PHONE_KEY = "phone_key"
-    private const val KEY_NEW_ON_MOBILE = "new_on_mobile"
+    private const val KEY_ON_MOBILE = "new_on_mobile"  // once for New exercise clips only; name kept so the choice is too
 
     /** This phone's receiver key: 32 random bytes as hex, made on first use. */
     fun phoneKey(context: Context): String {
@@ -60,15 +60,19 @@ object ClipUpload {
     fun phoneLabel(): String = android.os.Build.MODEL.filter { it.isLetterOrDigit() || it in " ._-" }.take(40).ifEmpty { "phone" }
 
     /**
-     * When Send is tapped on a New exercise clip, mobile data may carry it (Tailscale from the
+     * When Send is tapped on a clip, mobile data may carry it (Tailscale from the
      * park). On by default. Nothing is ever sent without a tap.
      */
-    fun newOnMobile(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_NEW_ON_MOBILE, true)
+    fun sendOnMobile(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ON_MOBILE, true)
 
-    fun setNewOnMobile(context: Context, value: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_NEW_ON_MOBILE, value).apply()
+    fun setSendOnMobile(context: Context, value: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ON_MOBILE, value).apply()
     }
+
+    /** The network a send waits for: any when mobile data is allowed, else an unmetered one (Wi-Fi). */
+    internal fun networkFor(onMobile: Boolean): NetworkType =
+        if (onMobile) NetworkType.CONNECTED else NetworkType.UNMETERED
 
     fun authorize(c: HttpURLConnection, context: Context) {
         c.setRequestProperty("X-Motcap-Key", phoneKey(context))
@@ -115,7 +119,7 @@ object ClipUpload {
     fun enqueue(context: Context, clip: Clip, server: String, batchTag: String = UploadNotifier.newBatchTag()) {
         val base = baseUrl(server) ?: throw IllegalArgumentException("not a server address: $server")
         val inbox = isNewExercise(clip)
-        val network = if (inbox && newOnMobile(context)) NetworkType.CONNECTED else NetworkType.UNMETERED
+        val network = networkFor(sendOnMobile(context))
         val request = OneTimeWorkRequestBuilder<UploadWorker>()
             .setInputData(workDataOf(UploadWorker.KEY_VIDEO to clip.video.absolutePath, UploadWorker.KEY_BASE to base,
                 UploadWorker.KEY_INBOX to inbox))
@@ -124,7 +128,7 @@ object ClipUpload {
             .addTag(UploadWorker.TAG)
             .addTag(batchTag)
             .build()
-        FieldLog.i("upload", "queued ${clip.video.name} → $base${if (inbox) " (inbox, $network)" else ""}")
+        FieldLog.i("upload", "queued ${clip.video.name} → $base${if (inbox) " (inbox, $network)" else " ($network)"}")
         WorkManager.getInstance(context).enqueueUniqueWork(workName(clip), ExistingWorkPolicy.REPLACE, request)
     }
 

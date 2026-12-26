@@ -104,7 +104,7 @@ fun SendManyDialog(day: String, clips: List<Clip>, onClose: () -> Unit) {
                 when {
                     checking -> Text("Checking the receiver…", color = Color.Gray)
                     problem != null -> Text(problem!!, color = Color(0xFFD32F2F))
-                    queued > 0 -> Text("Queued $queued clips. They send in the background on Wi-Fi; you can close this.", color = Color(0xFF2E7D32))
+                    queued > 0 -> Text("Queued $queued clips. They send in the background${if (ClipUpload.sendOnMobile(context)) ", also on mobile data" else " on Wi-Fi"}; you can close this.", color = Color(0xFF2E7D32))
                 }
             }
         },
