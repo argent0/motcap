@@ -23,8 +23,9 @@ How an exercise motcap doesn't know becomes one it checks on the phone, offline.
 6. **Phone.** Clips › Receiver › *Update recipes*. The exercise appears in the drill row under
    its name; its clips get per-rep form checks and cues, offline.
 
-Nothing here runs by itself: `systemd/` has unit files for the receiver and the watcher, not
-enabled.
+`systemd/` has unit files for the receiver and the watcher. The receiver's can run on an
+always-on server (install and pairing steps are at the top of the file); it only stores clips.
+The watcher is not enabled anywhere, so no analysis starts by itself.
 
 ## Form recipe format (`<id>.form.json`, schema `motcap.form_recipe.v1`)
 
