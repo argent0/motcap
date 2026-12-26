@@ -1,0 +1,15 @@
+# The results page (tools/results_page.py) on the Tailscale address only, no password, read-only.
+# Copy tools/results_page.py next to motcap_receiver.py in ~/motcap-receiver and this file to
+# ~/.config/systemd/user, then:
+#   systemctl --user daemon-reload && systemctl --user enable --now motcap-results
+[Unit]
+Description=motcap results page (Tailscale only)
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 %h/motcap-receiver/results_page.py
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target
