@@ -26,10 +26,13 @@ Updates install over the previous version and keep your clips. Clips are stored 
 folder (`Android/data/<package>/files`), so **uninstalling the app deletes them**: copy them
 off first if you want to keep them.
 
-Release APKs are signed with this certificate (SHA-256):
+**Version 0.1.0 can't be updated**: the key that signed it is lost. To move to 0.2.0 or newer, copy your
+clips off the phone, uninstall 0.1.0, then install the new version. Later versions update normally.
+
+Release APKs from 0.2.0 on are signed with this certificate (SHA-256):
 
 ```
-E5:47:64:B7:2D:79:06:6B:69:6D:03:80:2A:7C:81:A6:2A:ED:F7:36:E1:7D:03:0E:33:37:4A:26:BD:0F:25:04
+41:E6:60:75:3D:D4:8F:EB:50:B0:78:81:A3:F9:2D:F0:38:E9:A6:59:2A:9D:49:23:33:91:81:84:45:C0:38:10
 ```
 
 Check it with `apksigner verify --print-certs motcap-<version>.apk`.

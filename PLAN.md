@@ -163,6 +163,10 @@ Two builds from one codebase, as Android product flavors (`user`, `dev`). The us
 - **Checks.** Flavor tests: the user build has no upload classes and removes INTERNET; the developer build has Send, the receiver dialog and no built-in receiver address. Both flavors build and test before each commit.
 - **Later, not V1.** Letting end users run their own experiments or add features (their own recipes, say).
 
+- **Keys (2026-12-31).** The two builds have different keys, both outside the repo.
+  - Developer build: the shared key of my apps (`~/.config/android-app-key`). `tools/install_dev.sh` builds, signs and updates the phone. `signing/lineage` proves that the shared key replaces the debug key the app had before, so the clips stay. Keep that file.
+  - User build: its own key in `~/.config/form-check-release-key`, found through `~/.android/motcap-release.properties`. The key of 0.1.0 is lost, so 0.1.0 can't be updated. Back this one up: without it no release can be updated.
+
 ## Decisions (2026-12-20)
 
 1. Pose model: MediaPipe Pose Landmarker.
