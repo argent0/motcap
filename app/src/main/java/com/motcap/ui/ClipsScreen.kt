@@ -202,7 +202,7 @@ private fun shareLogs(context: android.content.Context) {
             }
             addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(android.content.Intent.createChooser(send, "Share motcap logs"))
+        context.startActivity(android.content.Intent.createChooser(send, "Share Form Check logs"))
     } catch (e: Exception) {
         FieldLog.e("share", "share logs failed", e)
         android.widget.Toast.makeText(context, "Share failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show()

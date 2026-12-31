@@ -140,7 +140,7 @@ fun CameraScreen(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("motcap needs the camera to record.", color = Color.White)
+            Text("Form Check needs the camera to record.", color = Color.White)
             Spacer(Modifier.height(16.dp))
             Button(onClick = { launcher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) }) {
                 Text("Allow camera")

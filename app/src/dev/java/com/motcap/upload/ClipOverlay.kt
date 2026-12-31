@@ -23,7 +23,7 @@ object ClipOverlay {
         } catch (e: IllegalArgumentException) {
             throw IOException("The results can't be read", e)
         }
-        if (o.schema != ClipPath.SCHEMA) throw IOException("The results need a newer motcap (${o.schema})")
+        if (o.schema != ClipPath.SCHEMA) throw IOException("The results need a newer Form Check (${o.schema})")
         if (o.clip != stem) throw IOException("The results are for another clip (${o.clip})")
         val ok = o.width > 0 && o.height > 0 && o.legs.isNotEmpty() && o.legs.zipWithNext().all { (a, b) -> a.t0 <= b.t0 } &&
             o.legs.all { l -> l.t1 > l.t0 && listOf(l.shoulders, l.hips).all { p -> p.path.size >= 2 && p.path.all { it.size == 3 } } }

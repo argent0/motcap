@@ -1,4 +1,6 @@
-# motcap
+# Form Check
+
+The app was called motcap before. The package names, file names and tools keep that name, so that updates keep your clips.
 
 An Android camera that films an exercise and checks its form on the phone, using MediaPipe pose.
 Android 10 (API 29) or newer.
