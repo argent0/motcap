@@ -32,11 +32,14 @@ object PullUpForm {
         val best = found.maxOfOrNull { height[it.iPeak] } ?: Double.NaN
         val before = (BEFORE_PULL_S * fs).roundToInt()
 
+        // The part of each rep the arms are judged in.
+        val armsIn = found.mapIndexed { k, p ->
+            maxOf(p.i0 - before, if (k > 0) found[k - 1].iPeak else 0, run.hangs?.lastOrNull { it.i0 <= p.i0 }?.i0 ?: 0)..p.iPeak
+        }
         val reps = found.mapIndexed { k, p ->
-            val from = maxOf(p.i0 - before, if (k > 0) found[k - 1].iPeak else 0, run.hangs?.lastOrNull { it.i0 <= p.i0 }?.i0 ?: 0)
             // Judged on the rounded value, so that what is shown and the verdict agree.
             val checks = buildList {
-                add(FormGeom.check("arms", "Arms straight at the bottom", FormGeom.r(FormGeom.nanMax(bend, from, p.iPeak), 0),
+                add(FormGeom.check("arms", "Arms straight at the bottom", FormGeom.r(FormGeom.nanMax(bend, armsIn[k].first, armsIn[k].last), 0),
                     "≥ ${ARMS_MIN_DEG.toInt()}°", { it >= ARMS_MIN_DEG }))
                 if (found.size > 1) add(FormGeom.check("height", "Height, of your highest rep",
                     FormGeom.r(100 * (height[p.iPeak] - bottom) / (best - bottom), 0), "≥ ${HEIGHT_MIN_PCT.toInt()}%", { it >= HEIGHT_MIN_PCT }, unit = "%"))
@@ -55,6 +58,10 @@ object PullUpForm {
             ),
             series = FormGeom.series("${elbow.side} elbow angle", run.t, bend, ARMS_MIN_DEG),
             notes = if (reps.size == 1) listOf("Height not checked: it compares reps, and there is only one") else emptyList(),
+            marks = PullUpMarks(
+                topY = FormGeom.r(-best, 1), limitY = FormGeom.r(-(bottom + HEIGHT_MIN_PCT / 100 * (best - bottom)), 1),
+                armsT = armsIn.map { r -> r.filter { bend[it].isFinite() }.maxByOrNull { bend[it] }?.let { FormGeom.r(run.t[it], 3) } },
+            ),
         )
     }
 

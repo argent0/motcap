@@ -72,6 +72,8 @@ data class FormMetrics(
     /** Form recipe that judged the clip and its revision; null for the coded drills. */
     val recipe: String? = null,
     @SerialName("recipe_rev") val recipeRev: Int? = null,
+    /** Pull-ups only: what to draw on the video. */
+    val marks: PullUpMarks? = null,
 )
 
 /** Shared geometry for the form drills. */

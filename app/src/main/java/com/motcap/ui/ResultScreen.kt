@@ -35,14 +35,22 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -56,6 +64,8 @@ import com.motcap.capture.Drill
 import com.motcap.analysis.FormCheck
 import com.motcap.analysis.FormMetrics
 import com.motcap.analysis.PoseFile
+import com.motcap.analysis.PullUpForm
+import com.motcap.analysis.PullUpMarks
 import com.motcap.analysis.RepCard
 import com.motcap.analysis.RingMetrics
 import com.motcap.analysis.WalkMetrics
@@ -74,6 +84,7 @@ private val WORKING = Color(0xFF7CFC9A)
 private val PREP = Color(0xFF9E9E9E)
 private val JERK = Color(0xFFFF5252)
 private val TRUNK = Color(0xFFFFD54F)
+private val MISS = Color(0xFFFF8A80)
 private val HEAD = Color(0xFFB39DDB)
 
 /** Playback with the skeleton on top, the elbow-angle chart with rep stripes, and rep cards. */
@@ -164,13 +175,15 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
     val fetched = com.motcap.upload.ResultsFeature.rememberState(clip)
     val measured = result?.path
     val side = clip.sidecar?.cameraView == com.motcap.capture.CameraView.SIDE
-    // Until one is picked: fetched results, then the phone's own path, which says most from the side.
+    // Until one is picked: fetched results, then the phone's own path, which says most from the side
+    // for drills without form checks.
     var picked by remember(video) { mutableStateOf<Layer?>(null) }
     LaunchedEffect(fetched.fetches) { if (fetched.fetches > 0) picked = Layer.RECEIVER }
     val layers = listOfNotNull(Layer.SKELETON, Layer.PHONE.takeIf { measured != null }, Layer.RECEIVER.takeIf { fetched.overlay != null })
     val layer = picked?.takeIf { it in layers } ?: when {
         fetched.overlay != null -> Layer.RECEIVER
-        measured != null && side -> Layer.PHONE
+        // Pull-ups open on their form checks.
+        measured != null && side && result?.recipe != "pull_up" -> Layer.PHONE
         else -> Layer.SKELETON
     }
     val shownPath = when (layer) { Layer.SKELETON -> null; Layer.PHONE -> measured; Layer.RECEIVER -> fetched.overlay }
@@ -311,6 +324,7 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
                 else if (p != null) SkeletonOverlay(
                     p, tNow, trail = result?.walk != null, Modifier.fillMaxSize().clipToBounds(),
                     circles = result?.ring?.circles?.map { it.t0 to it.t1 }.orEmpty(),
+                    form = result?.form,
                 )
             }
         }
@@ -368,6 +382,40 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
     }
 }
 
+/** The highest rep and the height limit as lines across the video, and the verdict at the top of a rep. */
+private fun DrawScope.drawHeightCheck(m: PullUpMarks, now: PullUpMarks.Now, pose: PoseFile, measurer: TextMeasurer) {
+    val sy = size.height / pose.height
+    val top = (m.topY * sy).toFloat(); val limit = (m.limitY * sy).toFloat()
+    val pad = 8.dp.toPx()
+    val small = TextStyle(
+        fontSize = maxOf(size.width * 0.036f, 9.sp.toPx()).toSp(), fontWeight = FontWeight.Bold,
+        shadow = Shadow(Color.Black, blurRadius = 6f),
+    )
+    if (now.lines) {
+        val col = if (now.height?.ok == true) WORKING else Color.White
+        drawLine(col, Offset(0f, top), Offset(size.width, top), strokeWidth = 2.dp.toPx())
+        drawLine(TRUNK, Offset(0f, limit), Offset(size.width, limit), strokeWidth = 2.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 6.dp.toPx())))
+        val name = measurer.measure("Highest rep: shoulders", small)
+        drawText(name, col, Offset(pad, top - name.size.height))
+        drawText(measurer.measure("${PullUpForm.HEIGHT_MIN_PCT.toInt()}% limit", small), TRUNK, Offset(pad, limit + 1.dp.toPx()))
+    }
+    now.height?.let { drawVerdict(it, measurer, pad, limit + small.fontSize.toPx() * 2f) }
+}
+
+/** A verdict on a dark plate, kept inside the video. */
+private fun DrawScope.drawVerdict(v: PullUpMarks.Verdict, measurer: TextMeasurer, x: Float, y: Float, toLeft: Boolean = false) {
+    val text = measurer.measure(v.text, TextStyle(fontSize = maxOf(size.width * 0.046f, 11.sp.toPx()).toSp(), fontWeight = FontWeight.Bold))
+    val pad = 6.dp.toPx()
+    val plate = Size(text.size.width + 2 * pad, text.size.height + pad)
+    val at = Offset(
+        (if (toLeft) x - plate.width else x).coerceIn(0f, maxOf(0f, size.width - plate.width)),
+        y.coerceIn(0f, maxOf(0f, size.height - plate.height)),
+    )
+    drawRoundRect(Color.Black.copy(alpha = 0.75f), at, plate, CornerRadius(6.dp.toPx()))
+    drawText(text, if (v.ok) WORKING else MISS, at + Offset(pad, pad / 2))
+}
+
 /** 20261221_100837 → "21 Dec 2026, 10:08:37". */
 private fun clipTime(stem: String): String = runCatching {
     java.time.LocalDateTime.parse(stem.take(15), java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
@@ -379,7 +427,10 @@ private fun SkeletonOverlay(
     pose: PoseFile, tNow: Double, trail: Boolean, modifier: Modifier,
     /** Ring circles (t0, t1): inside one, each wrist's path since the circle began is drawn. */
     circles: List<Pair<Double, Double>> = emptyList(),
+    /** Pull-up checks are drawn from this; other drills have no marks. */
+    form: FormMetrics? = null,
 ) {
+    val measurer = rememberTextMeasurer()
     val maxGap = 1.5 / pose.sampleFps
     val hipPath = remember(pose, trail) { if (trail) Skeleton.hipPath(pose) else emptyList() }
     val wristPaths = remember(pose, circles.isNotEmpty()) {
@@ -414,6 +465,8 @@ private fun SkeletonOverlay(
                 prev = o
             }
         }
+        val checks = form?.let { PullUpMarks.at(it, tNow) }
+        if (checks != null) drawHeightCheck(form.marks!!, checks, pose, measurer)
         val f = Skeleton.frameAt(pose.frames, tNow, maxGap) ?: return@Canvas
         val xy = f.xy ?: return@Canvas
         val sx = size.width / pose.width
@@ -427,7 +480,19 @@ private fun SkeletonOverlay(
             val col = when (b.part) { Skeleton.Part.LEFT -> LEFT; Skeleton.Part.RIGHT -> RIGHT; Skeleton.Part.CENTRE -> CENTRE }
             drawLine(col, a, c, strokeWidth = w)
         }
+        val arm = checks?.arm
+        val first = if (form?.side == "right") 12 else 11 // shoulder; the elbow and wrist follow in steps of 2
+        if (arm != null) for (j in listOf(first, first + 2)) {
+            val a = pt(j); val b = pt(j + 2)
+            if (a != null && b != null) drawLine(if (arm.ok) WORKING else MISS, a, b, strokeWidth = w * 1.8f)
+        }
         for (j in Skeleton.JOINTS) pt(j)?.let { drawCircle(Color.White, radius = w * 1.2f, center = it) }
+        if (arm != null) pt(first + 2)?.let { e ->
+            // On the outside of the arm, away from the body.
+            val shoulders = listOfNotNull(pt(11), pt(12)).map { it.x }
+            val left = shoulders.isNotEmpty() && e.x < shoulders.average()
+            drawVerdict(arm, measurer, e.x + if (left) -size.width * 0.04f else size.width * 0.04f, e.y + size.height * 0.036f, toLeft = left)
+        }
     }
 }
 

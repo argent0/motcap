@@ -165,6 +165,30 @@ class BarHangTest {
         assertTrue(res.reps[0].concentricS < 2.5)
     }
 
+    @Test fun verdictsShowWhenTheRepEarnsThem() {
+        val clip = FormFixtures.clip("20261216_173742").pose
+        val form = ClipAnalysis.analyze(clip, "pull_up").form!!
+        val m = form.marks!!
+        // The lines are where the shoulder was: at the first rep's top, and short of the limit in the second.
+        fun shoulder(t: Double) = clip.frames.filter { it.xy != null }.minBy { kotlin.math.abs(it.t - t) }.xy!![3 * 11 + 1].toDouble()
+        assertEquals(shoulder(form.reps[0].tKey), m.topY, 15.0)
+        assertTrue(shoulder(form.reps[1].tKey) > m.limitY)
+        assertTrue(m.topY < m.limitY)
+
+        assertEquals("hanging long before the set", PullUpMarks.Now(false, null, null), PullUpMarks.at(form, 10.0))
+        assertEquals("170° OK", PullUpMarks.at(form, m.armsT[0]!!)!!.arm!!.text)
+        val mid = PullUpMarks.at(form, form.reps[0].tKey - 0.4)!!
+        assertTrue("no verdict during the pull", mid.lines && mid.arm == null && mid.height == null)
+        assertEquals(PullUpMarks.Verdict("Height 100% OK", true), PullUpMarks.at(form, form.reps[0].tKey)!!.height)
+        assertEquals(PullUpMarks.Verdict("Height 80%: short", false), PullUpMarks.at(form, form.reps[1].tKey)!!.height)
+    }
+
+    @Test fun oneRepGetsNoLines() {
+        val form = ClipAnalysis.analyze(pullUps(listOf(415.0)), "pull_up").form!!
+        val top = PullUpMarks.at(form, form.reps.single().tKey)!!
+        assertTrue(!top.lines && top.height == null)
+    }
+
     @Test fun ringWorkLabelledPullUpCountsNothing() {
         for (stem in listOf("20261221_181812", "20261221_181933")) {
             val res = ClipAnalysis.analyze(FormFixtures.clip(stem).pose, "pull_up")
