@@ -71,8 +71,8 @@ data class ClipResult(
     }
 
     companion object {
-        /** v7 adds what draws the pull-up checks on the video; older files are recomputed. */
-        const val SCHEMA = "motcap.results.v7"
+        /** v8 adds what draws the pull-up checks on the video; older files are recomputed. */
+        const val SCHEMA = "motcap.results.v8"
         private val json = Json { encodeDefaults = true; explicitNulls = false; ignoreUnknownKeys = true }
         fun fromJson(text: String): ClipResult = json.decodeFromString(serializer(), text)
     }

@@ -10,9 +10,12 @@ data class PullUpMarks(
     @SerialName("top_y") val topY: Double,
     /** Where the shoulder has to get to for the height check. */
     @SerialName("limit_y") val limitY: Double,
-    /** Per rep, when the arm was straightest before the pull; null when it could not be seen. */
-    @SerialName("arms_t") val armsT: List<Double?>,
+    /** Per rep, while the arm was straight before the pull, or as straight as it got; null when it could not be seen. */
+    val arms: List<ArmSpan?>,
 ) {
+    @Serializable
+    data class ArmSpan(val t0: Double, val t1: Double)
+
     /** A verdict to show now. */
     data class Verdict(val text: String, val ok: Boolean)
 
@@ -22,19 +25,14 @@ data class PullUpMarks(
     companion object {
         /** The lines come up this long before the first pull. */
         private const val LEAD_S = 1.0
-        /** A verdict stays at least this long. */
+        /** The height's verdict stays at least this long. */
         private const val SHOW_S = 0.8
-        /** The arm's verdict goes this long after the pull starts, while the arm is still nearly straight. */
-        private const val INTO_PULL_S = 0.3
 
-        /** Verdicts come when the rep earns them, not before: the arm once straight, the height at the top. */
+        /** Verdicts come when the rep earns them, not before: the arm while straight, the height at the top. */
         fun at(form: FormMetrics, t: Double): Now? {
             val m = form.marks ?: return null
             if (form.reps.isEmpty()) return null
-            val armRep = form.reps.indices.lastOrNull { i ->
-                val from = m.armsT.getOrNull(i)
-                from != null && t >= from && t <= maxOf(from + SHOW_S, form.reps[i].t0 + INTO_PULL_S)
-            }
+            val armRep = form.reps.indices.lastOrNull { i -> m.arms.getOrNull(i)?.let { t >= it.t0 && t <= it.t1 } == true }
             val topRep = form.reps.lastOrNull { t >= it.tKey && t <= maxOf(it.tKey + SHOW_S, it.t1) }
             return Now(
                 // One rep has nothing to be compared with, so no lines.

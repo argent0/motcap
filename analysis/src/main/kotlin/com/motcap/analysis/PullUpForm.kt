@@ -18,6 +18,8 @@ object PullUpForm {
     /** The arms are judged from this long before the pull; longer ago is hanging. */
     private const val BEFORE_PULL_S = 1.0
     private const val MIN_VISIBILITY = 0.5f
+    /** A bent arm is marked while it is within this of its straightest. */
+    private const val BENT_SPAN_DEG = 5.0
 
     fun analyze(pose: PoseFile, run: RepAnalysis, elbow: Signals.AngleSignal): FormMetrics {
         val found = run.periods.reps
@@ -60,7 +62,15 @@ object PullUpForm {
             notes = if (reps.size == 1) listOf("Height not checked: it compares reps, and there is only one") else emptyList(),
             marks = PullUpMarks(
                 topY = FormGeom.r(-best, 1), limitY = FormGeom.r(-(bottom + HEIGHT_MIN_PCT / 100 * (best - bottom)), 1),
-                armsT = armsIn.map { r -> r.filter { bend[it].isFinite() }.maxByOrNull { bend[it] }?.let { FormGeom.r(run.t[it], 3) } },
+                arms = armsIn.map { r ->
+                    val best = r.filter { bend[it].isFinite() }.maxByOrNull { bend[it] } ?: return@map null
+                    // Straight, as the check rounds it; for a bent arm, about as straight as it got.
+                    val still = if (FormGeom.r(bend[best], 0) >= ARMS_MIN_DEG) ARMS_MIN_DEG - 0.5 else bend[best] - BENT_SPAN_DEG
+                    var a = best; var b = best
+                    while (a > r.first && bend[a - 1] >= still) a--
+                    while (b < r.last && bend[b + 1] >= still) b++
+                    PullUpMarks.ArmSpan(FormGeom.r(run.t[a], 3), FormGeom.r(run.t[b], 3))
+                },
             ),
         )
     }

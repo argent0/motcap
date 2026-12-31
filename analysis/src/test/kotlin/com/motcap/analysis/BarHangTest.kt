@@ -176,7 +176,10 @@ class BarHangTest {
         assertTrue(m.topY < m.limitY)
 
         assertEquals("hanging long before the set", PullUpMarks.Now(false, null, null), PullUpMarks.at(form, 10.0))
-        assertEquals("170° OK", PullUpMarks.at(form, m.armsT[0]!!)!!.arm!!.text)
+        assertEquals("170° OK", PullUpMarks.at(form, m.arms[0]!!.t0)!!.arm!!.text)
+        // Green only while the arm is straight.
+        for ((t, v) in form.series.t.zip(form.series.v)) if (PullUpMarks.at(form, t)!!.arm != null) assertTrue("$t: $v", v!! >= 159.5)
+        assertTrue(m.arms.all { it!!.t1 - it.t0 > 0.2 })
         val mid = PullUpMarks.at(form, form.reps[0].tKey - 0.4)!!
         assertTrue("no verdict during the pull", mid.lines && mid.arm == null && mid.height == null)
         assertEquals(PullUpMarks.Verdict("Height 100% OK", true), PullUpMarks.at(form, form.reps[0].tKey)!!.height)
