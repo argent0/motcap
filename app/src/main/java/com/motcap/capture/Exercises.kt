@@ -18,7 +18,7 @@ object Exercises {
     val ALL: List<Info> = listOf(
         Info(Drill.PIKE_PUSH_UP, Group.FORM, CameraView.SIDE, "Depth, lockout, hip pike, torso and forearms"),
         Info(Drill.RING_LEG_RAISE, Group.FORM, CameraView.TOWARD, "Leg height, straight knees, locked arms, no swing"),
-        Info(Drill.PULL_UP, Group.REPS, CameraView.BACK, "Reps, range and elbow angles"),
+        Info(Drill.PULL_UP, Group.REPS, CameraView.BACK, "Straight arms and even height, rep by rep"),
         Info(Drill.PUSH_UP, Group.REPS, CameraView.SIDE, "Reps, depth and elbow angles"),
         Info(Drill.RING_CIRCLES, Group.REPS, CameraView.TOWARD, "Circles, wrist smoothness, shoulder steadiness"),
         Info(Drill.TANGO_WALK, Group.WALK, CameraView.SIDE, "Hip flexion and extension, posture, steps"),

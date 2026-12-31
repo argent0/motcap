@@ -16,8 +16,14 @@ class BarHangTest {
      * Made-up set, back view, torso 660 px, bar at y = 650: walk in with the arms moving, jump at
      * 6 s (the shoulders rise 500 px), hang 4 s, [rises] as pulls of 3 s each, drop, walk off.
      */
-    private fun pullUps(rises: List<Double>, fps: Double = 15.0): PoseFile {
-        val grab = 6.5; val first = 10.5; val drop = first + 3 * rises.size + 0.5
+    private fun pullUps(
+        rises: List<Double>, fps: Double = 15.0, hangS: Double = 4.0,
+        /** How far the elbows are off the line from shoulder to hand, px: 0 is a straight arm. */
+        elbowOff: Double = 60.0,
+        /** Seconds in which the right hand's guessed place is far from the bar. */
+        lostHand: ClosedFloatingPointRange<Double>? = null,
+    ): PoseFile {
+        val grab = 6.5; val first = grab + hangS; val drop = first + 3 * rises.size + 0.5
         val frames = List(((drop + 5) * fps).toInt()) { i ->
             val t = i / fps
             val k = ((t - first) / 3).toInt()
@@ -37,7 +43,10 @@ class BarHangTest {
             for ((side, x) in listOf("left" to 350.0, "right" to 650.0)) {
                 val handX = if (holding) (if (side == "left") 150.0 else 800.0) else x + 200 * sin(2 * PI * t / 3.1)
                 put("${side}_shoulder", x, shoulder); put("${side}_hip", x, shoulder + 660)
-                put("${side}_wrist", handX, handY); put("${side}_elbow", (x + handX) / 2 - 60, (shoulder + handY) / 2)
+                val lost = side == "right" && lostHand != null && t in lostHand
+                put("${side}_wrist", if (lost) handX - 500 else handX, if (lost) handY + 500 else handY)
+                put("${side}_elbow", (x + handX) / 2 - elbowOff, (shoulder + handY) / 2)
+                if (side == "right" && lostHand != null) xy[3 * names.indexOf("right_wrist") + 2] = 0.4f
             }
             PoseFrame(t, xy)
         }
@@ -94,6 +103,66 @@ class BarHangTest {
         val res = ClipAnalysis.analyze(pullUps(listOf(415.0, 200.0, 415.0)), "pull_up")
         assertEquals(2, res.nWorking)
         assertEquals(1, res.nIgnored)
+    }
+
+    private fun ok(res: ClipResult, id: String) = res.form!!.reps.map { r -> r.checks.first { it.id == id }.ok }
+
+    @Test fun hangingFirstIsNotPartOfTheRep() {
+        for (hang in listOf(1.0, 4.0, 15.0)) {
+            val res = ClipAnalysis.analyze(pullUps(List(3) { 415.0 }, hangS = hang), "pull_up")
+            assertEquals("hang $hang", 3, res.nWorking)
+            assertEquals("hang $hang starts at the pull", 6.5 + hang, res.reps[0].t0, 0.6)
+            for (r in res.reps) {
+                assertEquals("hang $hang rep ${r.rep} up", 1.2, r.concentricS, 0.4)
+                assertEquals("hang $hang rep ${r.rep} down", 1.2, r.eccentricS, 0.4)
+            }
+        }
+    }
+
+    @Test fun halfRepsStayAndMissTheHeight() {
+        // In the middle, first and last: always listed, always inside the set that plays.
+        for (short in 0..2) {
+            val res = ClipAnalysis.analyze(pullUps(List(3) { if (it == short) 200.0 else 415.0 }), "pull_up")
+            assertEquals(2, res.nWorking)
+            assertEquals("short rep $short", List(3) { it != short }, ok(res, "height"))
+            assertEquals(1, res.form!!.cues.count { "rep ${short + 1} stopped short" in it })
+            val w = res.playWindow!!
+            assertTrue(res.form!!.reps.all { it.t0 >= w.start && it.t1 <= w.end })
+        }
+    }
+
+    @Test fun evenRepsPass() {
+        val res = ClipAnalysis.analyze(pullUps(List(4) { 415.0 }, elbowOff = 0.0), "pull_up")
+        assertEquals(List(4) { true }, ok(res, "height"))
+        assertEquals(List(4) { true }, ok(res, "arms"))
+        assertTrue(res.form!!.cues.isEmpty())
+        assertEquals(res, ClipResult.fromJson(res.toJson()))
+    }
+
+    @Test fun bentArmsAreNamed() {
+        val res = ClipAnalysis.analyze(pullUps(List(2) { 415.0 }, elbowOff = 150.0), "pull_up")
+        assertEquals(listOf(false, false), ok(res, "arms"))
+        assertTrue(res.form!!.cues.single().endsWith("reps 1 and 2 started bent"))
+    }
+
+    @Test fun oneRepHasNoHeightCheck() {
+        val form = ClipAnalysis.analyze(pullUps(listOf(415.0)), "pull_up").form!!
+        assertTrue(form.reps.single().checks.none { it.id == "height" })
+        assertTrue(form.notes.single().startsWith("Height not checked"))
+    }
+
+    @Test fun aHiddenHandLosesNoReps() {
+        // The hidden hand seems to leave the bar in the second rep of four.
+        val res = ClipAnalysis.analyze(pullUps(List(4) { 415.0 }, lostHand = 14.0..16.0), "pull_up")
+        assertEquals(4, res.nWorking)
+    }
+
+    @Test fun realSetWithAShortSecondRep() {
+        val res = ClipAnalysis.analyze(FormFixtures.clip("20261216_173742").pose, "pull_up")
+        assertEquals(listOf(true, false), ok(res, "height"))
+        assertEquals(listOf(true, true), ok(res, "arms"))
+        assertEquals("28 s of hanging left out", 30.4, res.reps[0].t0, 0.2)
+        assertTrue(res.reps[0].concentricS < 2.5)
     }
 
     @Test fun ringWorkLabelledPullUpCountsNothing() {

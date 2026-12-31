@@ -153,14 +153,15 @@ object ExtremaCycle {
             val cut = primary.copyOfRange(h.i0, h.i1 + 1)
             val s = if (params.smoothPrimary) Butterworth.lpf(cut, params.lpfHz, fps) else cut
             s.copyInto(signal, h.i0)
-            val found = detect(s, y.copyOfRange(h.i0, h.i1 + 1), t.copyOfRange(h.i0, h.i1 + 1), fps, params)
+            val found = detect(s, y.copyOfRange(h.i0, h.i1 + 1), t.copyOfRange(h.i0, h.i1 + 1), fps, params, leaveOutRests = true)
                 .filter { it.conc.deltaYUpPx >= SWAY_FRAC_REACH * h.reachPx }
             found.mapTo(raw) { it.shift(h.i0) }
             repeat(found.size) { gates += minFracReach * h.reachPx }
         }
         val (reps, trim) = trimByMin(raw, gates.minOrNull() ?: 0.0, "concentric.delta_y_up_px") { gates[it] }
-        // The hold already leaves the drop out, so the set keeps its last lowering.
-        val set = trim.copy(setT1 = reps.lastOrNull { it.working }?.t1)
+        // The hold already leaves the drop out, so the set keeps its last lowering. Half reps at either
+        // end belong to it too: they are shown and checked.
+        val set = if (trim.nWorking == 0) trim else trim.copy(setT0 = reps.first().t0, setT1 = reps.last().t1)
         return Periods(reps, set, segments(set, t), signal)
     }
 
@@ -174,7 +175,13 @@ object ExtremaCycle {
         )
     }
 
-    private fun detect(prim: DoubleArray, landmarkY: DoubleArray, t: DoubleArray, fps: Double, p: ExtremaParams): List<RawRep> {
+    /**
+     * @param leaveOutRests start a rep when the pull starts and end it when the lowering ends, so hanging
+     *   before, between or after reps is in none of them. Rises are still measured from the lowest points.
+     */
+    private fun detect(
+        prim: DoubleArray, landmarkY: DoubleArray, t: DoubleArray, fps: Double, p: ExtremaParams, leaveOutRests: Boolean = false,
+    ): List<RawRep> {
         val n = prim.size
         if (n < fps.toInt()) return emptyList()
         val ys = Butterworth.lpf(Num.fillNan(landmarkY), p.lpfHz, fps)
@@ -204,6 +211,16 @@ object ExtremaCycle {
             val rise = prim[peak] - prim[vHang]
             val fall = prim[peak] - prim[v1]
             if (rise < p.minProminence * 0.8 || fall < p.minProminence * 0.5) continue
+            if (leaveOutRests) {
+                val start = moveEnd(prim, vHang, peak, p.motionVelFrac)
+                val end = moveEnd(prim, v1, peak, p.motionVelFrac)
+                out += RawRep(
+                    start, vHang, peak, v1, t[vHang],
+                    phase(vHang, peak, t, ys, Num.pyRound(rise, 3)).copy(i0 = start, t0 = t[start]),
+                    phase(peak, v1, t, ys, Num.pyRound(fall, 3)).copy(i1 = end, t1 = t[end]),
+                )
+                continue
+            }
             var v0 = if (p.motionStartEnabled) motionStart(prim, vHang, peak, fps, p.motionVelFrac, p.motionHoldS) else vHang
             if (v0 >= peak) v0 = vHang
             if (t[peak] - t[v0] < p.minDescentS) v0 = vHang
@@ -222,6 +239,27 @@ object ExtremaCycle {
         deltaYUpPx = Num.pyRound(ys[i0] - ys[i1], 2),
         scored = false,
     )
+
+    /** A rest is near the bottom: this share of the rise or less. Slowing down higher up is a hard rep. */
+    private const val REST_MAX_FRAC = 0.25
+
+    /**
+     * Where the move between [bottom] and [peak] leaves the bottom (either may come first): from its
+     * fastest point, the first slow place near the bottom. Unlike [motionStart] it does not begin at the
+     * peak, where the body is slow too. Returns [bottom] when there was no rest.
+     */
+    internal fun moveEnd(yUp: DoubleArray, bottom: Int, peak: Int, velFrac: Double): Int {
+        val rise = yUp[peak] - yUp[bottom]
+        val step = if (bottom < peak) -1 else 1 // from the peak towards the bottom
+        val speed = Num.gradient(yUp).also { v -> for (i in v.indices) v[i] = -step * v[i] }
+        val fastest = (minOf(bottom, peak)..maxOf(bottom, peak)).maxBy { speed[it] }
+        var i = fastest
+        while (i != bottom) {
+            if (speed[i] <= velFrac * speed[fastest] && yUp[i] - yUp[bottom] <= REST_MAX_FRAC * rise) return i
+            i += step
+        }
+        return bottom
+    }
 
     /**
      * Walk back from the peak to where the rise left the bottom plateau (desktop

@@ -33,7 +33,10 @@ data class ClipResult(
     val walk: WalkMetrics? = null,
     /** Ring circles (periods, wrist MAJ, shoulder-jerk hull); null for other drills. [nWorking] is the circle count. */
     val ring: RingMetrics? = null,
-    /** Form checks per rep (pike push-ups, ring leg raises); null for other drills. [nWorking] is the rep count. */
+    /**
+     * Form checks per rep (pull-ups, pike push-ups, ring leg raises, form recipes); null for other drills.
+     * [nWorking] is the rep count, except for pull-ups: there it leaves half reps out, and the checks do not.
+     */
     val form: FormMetrics? = null,
     /** Path of the body against a straight line, per part of a rep ([BodyPath]); null when none was found. */
     val path: ClipPath? = null,
@@ -68,8 +71,8 @@ data class ClipResult(
     }
 
     companion object {
-        /** v5 adds [path] and counts pull-ups with a hidden hand; older files are recomputed. */
-        const val SCHEMA = "motcap.results.v5"
+        /** v6 adds form checks for pull-ups and leaves the hang out of their reps; older files are recomputed. */
+        const val SCHEMA = "motcap.results.v6"
         private val json = Json { encodeDefaults = true; explicitNulls = false; ignoreUnknownKeys = true }
         fun fromJson(text: String): ClipResult = json.decodeFromString(serializer(), text)
     }
@@ -220,9 +223,9 @@ object ClipAnalysis {
         val rep = try {
             val both = RecipeRunner.run(recipe, tracks)
             // From the side the far hand is hidden and its guessed place jumps about, which looks like
-            // letting go of the bar. When that leaves no reps, go by the hand the camera sees.
-            if (both.hangs == null || both.periods.nWorking > 0) both
-            else RecipeRunner.run(recipe, seenHandOnly(pose, tracks)).takeIf { it.periods.nWorking > 0 } ?: both
+            // letting go of the bar and loses reps. When the hand the camera sees finds more, go by that one.
+            if (both.hangs == null) both
+            else RecipeRunner.run(recipe, seenHandOnly(pose, tracks)).takeIf { it.periods.nWorking > both.periods.nWorking } ?: both
         } catch (e: Exception) {
             return ClipResult(drill = drill, recipe = recipeId, elbow = elbow, note = "Rep analysis failed: ${e.message}")
         }
@@ -246,6 +249,7 @@ object ClipAnalysis {
             setT0 = tr.setT0?.let { r(it, 3) }, setT1 = tr.setT1?.let { r(it, 3) },
             playSet = rep.hangs != null && tr.nWorking > 0,
             reps = cards, elbow = elbow,
+            form = if (recipeId == "pull_up" && elbowSig != null && rep.periods.reps.isNotEmpty()) PullUpForm.analyze(pose, rep, elbowSig) else null,
             note = if (rep.hangs?.isEmpty() == true) "No hang from a bar found, so no pull-ups were counted" else null,
         )
     }

@@ -352,6 +352,10 @@ fun ResultScreen(video: File, onBack: () -> Unit) {
                 res == null -> Text("Pose found, but the results could not be computed.", color = Color(0xFFFF8A80))
                 res.walk != null -> WalkResults(res.walk!!, tNow, seek)
                 res.ring != null -> RingResults(res.ring!!, tNow, seek)
+                // Pull-ups: the elbow chart keeps to the set and rises with the body.
+                res.form != null && res.recipe == "pull_up" -> FormResults(res.form!!, tNow, seek) {
+                    AngleChart(res, tNow, seek, Modifier.fillMaxWidth().height(90.dp).padding(vertical = 4.dp), target = res.form!!.series.ref)
+                }
                 res.form != null -> FormResults(res.form!!, tNow, seek)
                 else -> {
                     Summary(res)
@@ -449,7 +453,11 @@ private fun Summary(res: ClipResult) {
 }
 
 @Composable
-private fun AngleChart(res: ClipResult, tNow: Double, seek: (Double) -> Unit, modifier: Modifier) {
+private fun AngleChart(
+    res: ClipResult, tNow: Double, seek: (Double) -> Unit, modifier: Modifier,
+    /** Drawn dashed. */
+    target: Double? = null,
+) {
     val e = res.elbow ?: return
     val tEnd = e.t.lastOrNull()?.takeIf { it > 0 } ?: return
     val scale = remember(res) { res.elbowScale() }
@@ -474,6 +482,10 @@ private fun AngleChart(res: ClipResult, tNow: Double, seek: (Double) -> Unit, mo
         for (deg in listOf(90.0, 180.0)) {
             if (deg in scale) drawLine(Color(0xFF333333), Offset(0f, y(deg)), Offset(size.width, y(deg)), strokeWidth = 1f)
         }
+        if (target != null && target in scale) drawLine(
+            Color.Gray, Offset(0f, y(target)), Offset(size.width, y(target)), strokeWidth = 1.dp.toPx(),
+            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(12f, 10f)),
+        )
         val path = Path()
         var pen = false
         for (i in e.t.indices) {
@@ -592,7 +604,7 @@ private fun RingResults(ring: RingMetrics, tNow: Double, seek: (Double) -> Unit)
     }
 }
 
-// ---- form drills (pike push-up, ring leg raises) -------------------------------------------
+// ---- form drills (pull-up, pike push-up, ring leg raises) -------------------------------------------
 
 private val FORM_BAD = Color(0xFFFFB74D)
 
@@ -601,7 +613,11 @@ private val FORM_BAD = Color(0xFFFFB74D)
  * shaded and the target dashed, then every rep's checks. Tap a rep to jump to it.
  */
 @Composable
-private fun FormResults(f: FormMetrics, tNow: Double, seek: (Double) -> Unit) {
+private fun FormResults(
+    f: FormMetrics, tNow: Double, seek: (Double) -> Unit,
+    /** In place of the plain chart of the measured signal. */
+    chart: (@Composable () -> Unit)? = null,
+) {
     val n = f.reps.size
     Text(
         if (n == 0) "No reps found" else if (f.cues.isEmpty()) "Form looks good · $n reps" else "${f.cues.size} to fix · $n reps",
@@ -609,7 +625,7 @@ private fun FormResults(f: FormMetrics, tNow: Double, seek: (Double) -> Unit) {
     )
     for (c in f.cues) Text("• $c", color = FORM_BAD, fontSize = 13.sp)
     for (note in f.notes) Text(note, color = Color.Gray, fontSize = 12.sp)
-    SeriesChart(
+    if (chart != null) chart() else SeriesChart(
         f.series.t, listOf(f.series.v to TRUNK), f.reps.map { listOf(it.t0, it.t1) }, emptyList(), tNow, seek,
         Modifier.fillMaxWidth().height(90.dp).padding(vertical = 4.dp),
         pad = 0.0, spanColor = WORKING, refs = listOfNotNull(f.series.ref),
