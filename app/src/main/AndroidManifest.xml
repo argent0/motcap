@@ -16,6 +16,8 @@
         android:icon="@drawable/icon"
         android:label="@string/app_name"
         android:theme="@style/Theme.Motcap">
+        <!-- Thumb Home, my launcher, shows this and searches it. -->
+        <meta-data android:name="purpose" android:value="films and checks exercise form" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
